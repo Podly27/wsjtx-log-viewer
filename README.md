@@ -4,6 +4,7 @@ English desktop viewer for Windows, Linux and macOS. Reads your **live `wsjtx_lo
 
 ## Features
 
+- Light / Dark / System appearance selector, remembered across launches; System follows live OS appearance changes.
 - Sortable QSO table with callsign, UTC date/time, band, frequency, mode, reports and grid.
 - Today / Last 7 days / Last month / Last year / All and a band selector.
 - Offline world map with on/off switch and callsign tooltips. Positions use Maidenhead grid centres; QSOs without valid grids remain in the table.

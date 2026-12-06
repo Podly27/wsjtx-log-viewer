@@ -7,10 +7,11 @@ from PySide6.QtGui import QColor, QPainter, QPolygonF, QPen
 from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QLabel, QPushButton, QComboBox, QCheckBox, QFileDialog, QMessageBox, QTableView,
     QHeaderView, QSplitter, QButtonGroup, QToolTip)
+from themes import apply_theme, COLORS
 from core import LogReader, value, filtered, grid_location, export_adi
 
 COLUMNS = [('Date (UTC)', 'QSO_DATE'), ('Time (UTC)', 'TIME_ON'), ('Callsign', 'CALL'),
-           ('Band', 'BAND'), ('Frequency (MHz)', 'FREQ'), ('Mode', 'MODE'),
+           ('Band', 'BAND'), ('Freq. (MHz)', 'FREQ'), ('Mode', 'MODE'),
            ('Sent', 'RST_SENT'), ('Received', 'RST_RCVD'), ('Grid', 'GRIDSQUARE'), ('Name', 'NAME')]
 
 class Table(QAbstractTableModel):
@@ -55,6 +56,7 @@ class Map(QWidget):
         self.setMinimumHeight(210)
         self.setMouseTracking(True)
         self.points, self.hit = [], []
+        self.colors = COLORS['Light']
         data = json.loads((Path(__file__).parent / 'assets/land.geojson').read_text())
         self.rings = []
         for f in data['features']:
@@ -66,14 +68,14 @@ class Map(QWidget):
     def paintEvent(self, event):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.fillRect(self.rect(), QColor('#101f31'))
-        p.setPen(QPen(QColor('#243b50'), 1))
+        p.fillRect(self.rect(), QColor(self.colors['ocean']))
+        p.setPen(QPen(QColor(self.colors['grid']), 1))
         for lon in range(-180, 181, 30): p.drawLine(self.project(lon, -90), self.project(lon, 90))
         for lat in range(-60, 90, 30): p.drawLine(self.project(-180, lat), self.project(180, lat))
-        p.setPen(QPen(QColor('#486577'), .5)); p.setBrush(QColor('#2a4656'))
+        p.setPen(QPen(QColor(self.colors['coast']), .5)); p.setBrush(QColor(self.colors['land']))
         for ring in self.rings: p.drawPolygon(QPolygonF([self.project(*xy[:2]) for xy in ring]))
         self.hit = []
-        p.setPen(QPen(QColor('#bbfff0'), 1)); p.setBrush(QColor('#42dfbb'))
+        p.setPen(QPen(QColor(self.colors['text']), 1)); p.setBrush(QColor(self.colors['marker']))
         groups = {}
         for r in self.points:
             grid = value(r, 'GRIDSQUARE'); location = grid_location(grid)
@@ -82,7 +84,7 @@ class Map(QWidget):
             point = self.project(*location)
             p.drawEllipse(point, 4, 4)
             self.hit.append((point, '\n'.join(calls[:20])))
-        p.setPen(QColor('#c0d2df'))
+        p.setPen(QColor(self.colors['text']))
         p.drawText(12, 21, 'STATION MAP  /  Maidenhead grid centres  /  Natural Earth')
     def mouseMoveEvent(self, event):
         for point, label in self.hit:
@@ -91,13 +93,18 @@ class Map(QWidget):
         QToolTip.hideText()
 
 class Window(QMainWindow):
-    def __init__(self):
+    def __init__(self, settings=None):
         super().__init__()
         self.setWindowTitle('WSJT-X Log Viewer'); self.resize(1240, 800)
-        self.settings = QSettings('WSJTXViewer', 'LogViewer')
+        self.settings = settings if settings is not None else QSettings('WSJTXViewer', 'LogViewer')
         self.reader, self.records = None, []
         root = QWidget(); self.setCentralWidget(root); layout = QVBoxLayout(root); layout.setContentsMargins(24, 22, 24, 18); layout.setSpacing(14)
         top = QHBoxLayout(); title = QLabel('WSJT-X  /  Log Viewer'); title.setStyleSheet('font-size:25px;font-weight:700'); top.addWidget(title); top.addStretch()
+        top.addWidget(QLabel('Appearance'))
+        self.theme = QComboBox(); self.theme.setAccessibleName('Appearance'); self.theme.addItems(['Light', 'Dark', 'System'])
+        saved_theme = self.settings.value('theme', 'System')
+        self.theme.setCurrentText(saved_theme if saved_theme in ('Light', 'Dark', 'System') else 'System')
+        self.theme.currentTextChanged.connect(self.change_theme); top.addWidget(self.theme)
         self.open_button = QPushButton('Choose log…'); self.open_button.clicked.connect(self.choose); top.addWidget(self.open_button)
         self.export_button = QPushButton('Export filtered ADI…'); self.export_button.clicked.connect(self.export); top.addWidget(self.export_button); layout.addLayout(top)
         self.path_label = QLabel('Choose wsjtx_log.adi to start live monitoring.'); self.path_label.setTextFormat(Qt.TextFormat.PlainText); self.path_label.setWordWrap(True); layout.addWidget(self.path_label)
@@ -112,6 +119,9 @@ class Window(QMainWindow):
         self.table = QTableView(); self.model = Table(); self.table.setModel(self.model); self.table.setSortingEnabled(True); self.table.sortByColumn(0, Qt.SortOrder.DescendingOrder); self.table.setAlternatingRowColors(True); self.table.setSelectionBehavior(QTableView.SelectionBehavior.SelectRows); self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch); split.addWidget(self.table)
         self.map = Map(); split.addWidget(self.map); split.setSizes([420, 260]); self.map.setVisible(self.map_toggle.isChecked())
         self.status = QLabel('Live monitoring · checks every second · all dates in UTC'); layout.addWidget(self.status)
+        QApplication.instance().styleHints().colorSchemeChanged.connect(self.system_theme_changed)
+        self.change_theme(self.theme.currentText())
+        self.table.verticalHeader().setDefaultSectionSize(32)
         self.timer = QTimer(self); self.timer.timeout.connect(self.poll); self.timer.start(1000)
         self.refresh()
         path = self.settings.value('path', '')
@@ -119,6 +129,13 @@ class Window(QMainWindow):
             candidates = [Path.home()/'.local/share/WSJT-X/wsjtx_log.adi', Path.home()/'Library/Application Support/WSJT-X/wsjtx_log.adi', Path.home()/'AppData/Local/WSJT-X/wsjtx_log.adi']
             path = next((str(p) for p in candidates if p.exists()), '')
         if path: self.watch(path)
+    def change_theme(self, mode):
+        self.settings.setValue('theme', mode)
+        self.map.colors = apply_theme(QApplication.instance(), mode)
+        self.map.update()
+    def system_theme_changed(self, scheme):
+        if self.theme.currentText() == 'System':
+            self.change_theme('System')
     def toggle_map(self, checked):
         self.map.setVisible(checked); self.settings.setValue('map', checked)
     def choose(self):
@@ -158,6 +175,6 @@ class Window(QMainWindow):
 
 def main():
     app = QApplication(sys.argv); app.setStyle('Fusion')
-    app.setStyleSheet('QWidget{font-size:13px;} QMainWindow{background:#edf2f6;} QPushButton{padding:9px 14px;border:1px solid #c6d3de;border-radius:6px;background:white;} QPushButton:checked{background:#126b66;color:white;border-color:#126b66;} QTableView{background:white;alternate-background-color:#f3f7fa;gridline-color:#e1e8ed;border:1px solid #d5dfe6;} QHeaderView::section{background:#dce7ee;padding:10px;border:0;font-weight:600;} QComboBox{padding:7px;min-width:80px;}')
+
     window = Window(); window.show(); sys.exit(app.exec())
 if __name__ == '__main__': main()

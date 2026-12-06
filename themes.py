@@ -1,0 +1,63 @@
+"""Complete palettes: never mix system text colours with custom backgrounds."""
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QColor, QPalette
+
+COLORS = {
+    'Light': dict(window='#edf2f6', base='#ffffff', alternate='#f1f5f9', text='#172b3a',
+                  muted='#526475', border='#b6c6d3', header='#dce6ee', hover='#e1ecf3',
+                  accent='#09665f', selected='#09665f', disabled='#667786', disabled_bg='#e2e8ee',
+                  ocean='#e4eff7', land='#a8c3d2', coast='#54788e', grid='#c3d7e4', marker='#006d63'),
+    'Dark': dict(window='#151e29', base='#1e2b3a', alternate='#253447', text='#edf4fa',
+                 muted='#b4c5d5', border='#536b80', header='#304356', hover='#354c61',
+                 accent='#087e74', selected='#08766e', disabled='#a0afbd', disabled_bg='#2b3948',
+                 ocean='#101f31', land='#355669', coast='#6a8b9f', grid='#284357', marker='#42dfbb'),
+}
+
+def effective_theme(mode, scheme):
+    return ('Dark' if scheme == Qt.ColorScheme.Dark else 'Light') if mode == 'System' else mode
+
+def apply_theme(app, mode):
+    name = effective_theme(mode, app.styleHints().colorScheme())
+    c = COLORS[name]
+    palette = QPalette()
+    roles = {
+        'Window': c['window'], 'WindowText': c['text'], 'Base': c['base'],
+        'AlternateBase': c['alternate'], 'Text': c['text'], 'Button': c['base'],
+        'ButtonText': c['text'], 'ToolTipBase': c['base'], 'ToolTipText': c['text'],
+        'Highlight': c['selected'], 'HighlightedText': '#ffffff', 'Link': c['accent'],
+        'PlaceholderText': c['muted'], 'Light': c['border'], 'Mid': c['border'],
+        'Dark': c['border'], 'Shadow': c['border'], 'BrightText': '#ffffff',
+        'Accent': c['accent'],
+    }
+    for group in (QPalette.ColorGroup.Active, QPalette.ColorGroup.Inactive, QPalette.ColorGroup.Disabled):
+        for role, color in roles.items():
+            palette.setColor(group, getattr(QPalette.ColorRole, role), QColor(color))
+    for role in ('WindowText', 'Text', 'ButtonText'):
+        palette.setColor(QPalette.ColorGroup.Disabled, getattr(QPalette.ColorRole, role), QColor(c['disabled']))
+    app.setPalette(palette)
+    app.setStyleSheet('''
+        QWidget { color: %(text)s; font-size: 13px; }
+        QMainWindow, QDialog { background: %(window)s; }
+        QLabel, QCheckBox { background: transparent; }
+        QPushButton { color: %(text)s; background: %(base)s; padding: 9px 14px;
+            border: 1px solid %(border)s; border-radius: 6px; }
+        QPushButton:hover { background: %(hover)s; }
+        QPushButton:checked, QPushButton:pressed { color: white; background: %(accent)s; border-color: %(accent)s; }
+        QPushButton:disabled { color: %(disabled)s; background: %(disabled_bg)s; }
+        QPushButton:focus, QComboBox:focus { border: 2px solid %(accent)s; }
+        QComboBox { color: %(text)s; background: %(base)s; padding: 7px; min-width: 80px;
+            border: 1px solid %(border)s; border-radius: 5px; }
+        QComboBox QAbstractItemView { color: %(text)s; background: %(base)s;
+            selection-color: white; selection-background-color: %(selected)s; border: 1px solid %(border)s; }
+        QTableView { color: %(text)s; background: %(base)s; alternate-background-color: %(alternate)s;
+            gridline-color: %(border)s; border: 1px solid %(border)s;
+            selection-color: white; selection-background-color: %(selected)s; }
+        QTableView::item:selected { color: white; background: %(selected)s; }
+        QHeaderView, QHeaderView::section { color: %(text)s; background: %(header)s; }
+        QHeaderView::section { padding: 9px 5px; border: 0; font-weight: 600; }
+        QTableCornerButton::section { background: %(header)s; border: 0; }
+        QCheckBox::indicator { width: 16px; height: 16px; }
+        QToolTip { color: %(text)s; background: %(base)s; border: 1px solid %(border)s; padding: 6px; }
+        QSplitter::handle { background: %(border)s; height: 5px; }
+    ''' % c)
+    return c
