@@ -1,6 +1,6 @@
 # WSJT-X Log Viewer
 
-English desktop viewer for Windows, Linux and macOS. Reads your **live `wsjtx_log.adi` directly**, checks changes every second, and reloads complete QSOs automatically. No import database or upload. Your source log is never written by the viewer.
+English desktop viewer for Windows, Linux and macOS. Reads your **live `wsjtx_log.adi` directly**, checks changes every second, and reloads complete QSOs automatically. No import database or upload. Viewing never changes your source log. Explicit QSO edits can be saved after closing WSJT-X; every save creates a backup.
 
 ## Features
 
@@ -9,7 +9,9 @@ English desktop viewer for Windows, Linux and macOS. Reads your **live `wsjtx_lo
 - Today / Last 7 days / Last month / Last year / All and a band selector.
 - Resizable window with a bottom-right resize grip and compact controls.
 - An optional Maidenhead grid overlay reveals labelled four-character squares when zoomed in (up to 64×). Station markers remain uncluttered; hover for callsign and locator.
-- Proportional offline world map with mouse-wheel zoom, +/− buttons, drag-to-pan and Reset, plus an on/off switch and callsign tooltips. Positions use Maidenhead grid centres; QSOs without valid grids remain in the table.
+- Detailed OpenStreetMap tiles with local HTTP cache, zoom to street level, and an Offline Natural Earth fallback. Online tiles require internet.
+- Proportional world map with mouse-wheel zoom, +/− buttons, drag-to-pan and Reset, plus an on/off switch and callsign tooltips. Positions use Maidenhead grid centres; QSOs without valid grids remain in the table.
+- Right-click a table row → **Edit QSO…** to edit callsign, date/time, band, frequency, mode, reports, grid and name. Close WSJT-X before saving. A timestamped backup is saved next to the log; concurrent log changes cancel the save.
 - Export the current filtered/sorted snapshot as ADI, preserving all original fields and type indicators, including unknown application fields.
 - Remembers the log path and map preference. Detects appends, truncations and file replacements. If the file temporarily disappears or cannot be read, keeps the last successful snapshot and retries.
 
@@ -54,6 +56,8 @@ Extract the full archive. On macOS, move **WSJTX-Log-Viewer.app** to Application
 The included GitHub Actions workflow runs tests and native builds. Maintainers can publish the next release by pushing a version tag, for example `git tag v0.1.1 && git push origin v0.1.1`. Builds are unsigned; signing/notarization is not configured.
 
 ## Data and format
+
+Online maps: © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). Only visible tiles are requested, with an application User-Agent and a persistent cache; no bulk download or prefetch. [Tile usage policy](https://operations.osmfoundation.org/policies/tiles/).
 
 Map data: Natural Earth 1:110m land, public domain, from https://github.com/nvkelso/natural-earth-vector/blob/master/geojson/ne_110m_land.geojson . ADI parsing follows length-delimited fields and EOH/EOR markers: https://adif.org/adif/ . ASCII WSJT-X logs are supported; UTF-8 and legacy Latin-1 text are accepted. This application is independent of the WSJT-X project.
 

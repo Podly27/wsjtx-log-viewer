@@ -3,11 +3,14 @@ import sys
 from pathlib import Path
 from datetime import datetime, timezone
 from PySide6.QtCore import Qt, QTimer, QSettings, QAbstractTableModel, QModelIndex, QPointF, QRectF
-from PySide6.QtGui import QColor, QPainter, QPolygonF, QPen
+from PySide6.QtGui import QColor, QPainter, QPolygonF, QPen, QIcon
 from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QLabel, QPushButton, QComboBox, QCheckBox, QFileDialog, QMessageBox, QTableView,
-    QHeaderView, QSplitter, QButtonGroup, QToolTip, QSizePolicy, QSizeGrip)
+    QHeaderView, QSplitter, QButtonGroup, QToolTip, QSizePolicy, QSizeGrip, QMenu, QDialog)
 from themes import apply_theme, COLORS
+from detailmap import detailed_map_class
+from editor import QsoEditor
+from core import parse_adi
 from core import LogReader, value, filtered, grid_location, export_adi
 
 COLUMNS = [('Date (UTC)', 'QSO_DATE'), ('Time (UTC)', 'TIME_ON'), ('Callsign', 'CALL'),
@@ -201,7 +204,9 @@ class Window(QMainWindow):
         self.summary = QLabel(); layout.addWidget(self.summary)
         split = QSplitter(Qt.Orientation.Vertical); layout.addWidget(split, 1)
         self.table = QTableView(); self.model = Table(); self.table.setModel(self.model); self.table.setSortingEnabled(True); self.table.sortByColumn(0, Qt.SortOrder.DescendingOrder); self.table.setAlternatingRowColors(True); self.table.setSelectionBehavior(QTableView.SelectionBehavior.SelectRows); self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch); split.addWidget(self.table)
-        self.map = Map(); split.addWidget(self.map); split.setSizes([420, 260]); self.map.setVisible(self.map_toggle.isChecked())
+        self.table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.table.customContextMenuRequested.connect(self.qso_menu)
+        self.map = detailed_map_class(Map)(); split.addWidget(self.map); split.setSizes([420, 260]); self.map.setVisible(self.map_toggle.isChecked())
         self.status = QLabel('Live monitoring · checks every second · all dates in UTC')
         self.status.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self.path_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
@@ -219,6 +224,25 @@ class Window(QMainWindow):
             candidates = [Path.home()/'.local/share/WSJT-X/wsjtx_log.adi', Path.home()/'Library/Application Support/WSJT-X/wsjtx_log.adi', Path.home()/'AppData/Local/WSJT-X/wsjtx_log.adi']
             path = next((str(p) for p in candidates if p.exists()), '')
         if path: self.watch(path)
+    def qso_menu(self, position):
+        index=self.table.indexAt(position)
+        if not index.isValid() or not self.reader:return
+        record=self.model.records[index.row()]
+        menu=QMenu(self);action=menu.addAction('Edit QSO…')
+        if menu.exec(self.table.viewport().mapToGlobal(position)) != action:return
+        try:
+            snapshot=self.reader.path.read_bytes()
+            try:text=snapshot.decode('utf-8-sig')
+            except UnicodeDecodeError:text=snapshot.decode('latin-1')
+            current=parse_adi(text)
+            if current!=self.records:raise ValueError('The log changed. Wait for reload, then reopen the editor.')
+            source_index=next(i for i,r in enumerate(self.records) if r is record)
+            editor=QsoEditor(self,record,self.reader.path,snapshot,source_index)
+            if editor.exec()==QDialog.DialogCode.Accepted:
+                self.poll(force=True)
+                self.status.setText('QSO saved · Backup: '+str(editor.backup))
+        except (OSError,ValueError,StopIteration) as e:
+            QMessageBox.warning(self,'Cannot edit QSO',str(e))
     def change_theme(self, mode):
         self.settings.setValue('theme', mode)
         self.map.colors = apply_theme(QApplication.instance(), mode)
@@ -264,7 +288,8 @@ class Window(QMainWindow):
         except OSError as e: QMessageBox.critical(self, 'Export failed', str(e))
 
 def main():
-    app = QApplication(sys.argv); app.setStyle('Fusion')
+    app = QApplication(sys.argv); app.setApplicationName('WSJTX-Log-Viewer'); app.setStyle('Fusion')
+    app.setWindowIcon(QIcon(str(Path(__file__).parent/'assets/icon.png')))
 
     window = Window(); window.show(); sys.exit(app.exec())
 if __name__ == '__main__': main()

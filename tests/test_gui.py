@@ -3,6 +3,8 @@ os.environ['QT_QPA_PLATFORM'] = 'offscreen'
 import sys
 import tempfile
 import unittest
+_cache = tempfile.TemporaryDirectory()
+os.environ['WSJTX_VIEWER_CACHE_DIR'] = _cache.name
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app import QApplication, Window, Map
@@ -17,7 +19,7 @@ class GuiTests(unittest.TestCase):
         app = QApplication.instance() or QApplication([])
         settings_dir = tempfile.TemporaryDirectory(); self.addCleanup(settings_dir.cleanup)
         settings = QSettings(str(Path(settings_dir.name)/'settings.ini'), QSettings.Format.IniFormat)
-        window = Window(settings); window.timer.stop()
+        window = Window(settings); window.timer.stop(); window.map.source.setCurrentText('Offline')
         with tempfile.TemporaryDirectory() as d:
             p = Path(d)/'wsjtx_log.adi'; p.write_text(export_adi([record()]))
             window.watch(str(p)); window.band.setCurrentText('20m')
@@ -38,7 +40,7 @@ class GuiTests(unittest.TestCase):
         app = QApplication.instance() or QApplication([])
         with tempfile.TemporaryDirectory() as d:
             settings = QSettings(str(Path(d)/'settings.ini'), QSettings.Format.IniFormat)
-            window = Window(settings); window.timer.stop(); window.show()
+            window = Window(settings); window.timer.stop(); window.map.source.setCurrentText('Offline'); window.show()
             for mode in ('Light', 'Dark', 'System'):
                 window.theme.setCurrentText(mode); app.processEvents()
                 palette = app.palette()
@@ -57,7 +59,7 @@ class GuiTests(unittest.TestCase):
             self.assertEqual(effective_theme('System', Qt.ColorScheme.Light), 'Light')
             self.assertEqual(effective_theme('Light', Qt.ColorScheme.Dark), 'Light')
             window.theme.setCurrentText('Dark'); window.close()
-            reopened = Window(settings); reopened.timer.stop()
+            reopened = Window(settings); reopened.timer.stop(); reopened.map.source.setCurrentText('Offline')
             self.assertEqual(reopened.theme.currentText(), 'Dark')
             reopened.close()
 
@@ -86,7 +88,7 @@ class GuiTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             settings = QSettings(str(Path(d)/'settings.ini'), QSettings.Format.IniFormat)
             settings.setValue('path', str(Path(d)/'missing.adi'))
-            window = Window(settings); window.timer.stop(); window.show(); app.processEvents()
+            window = Window(settings); window.timer.stop(); window.map.source.setCurrentText('Offline'); window.show(); app.processEvents()
             window.resize(800, 600); app.processEvents()
             self.assertEqual(window.width(), 800)
             self.assertEqual(window.height(), 600)
@@ -95,7 +97,20 @@ class GuiTests(unittest.TestCase):
             cells = window.map.visible_grid_cells()
             self.assertTrue(cells)
             self.assertTrue(all(len(label) == 4 for rect,label in cells))
-            self.assertIn('JJ00', [label for rect,label in cells])
+            self.assertTrue(all(label[:2].isalpha() and label[2:].isdigit() for rect,label in cells))
             window.close()
+
+    def test_detailed_map_projection_and_zoom_anchor(self):
+        from detailmap import world_point, coordinates, detailed_map_class
+        app = QApplication.instance() or QApplication([])
+        widget = detailed_map_class(Map)(); widget.source.setCurrentText('Offline'); widget.resize(800,400)
+        for lon,lat in [(15,50),(-73,40),(179,-80)]:
+            x,y = coordinates(world_point(lon,lat,4096),4096)
+            self.assertAlmostEqual(x,lon); self.assertAlmostEqual(y,lat)
+        anchor = QPointF(550,250); location = widget.unproject(anchor)
+        widget.zoom_by(2,anchor)
+        projected = widget.project(*location)
+        self.assertAlmostEqual(projected.x(),anchor.x()); self.assertAlmostEqual(projected.y(),anchor.y())
+        widget.close()
 
 if __name__ == '__main__': unittest.main()

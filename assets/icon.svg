@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<defs><linearGradient id="b" x2="0" y2="1"><stop stop-color="#2688c7"/><stop offset="1" stop-color="#124b83"/></linearGradient><linearGradient id="p" x2="0" y2="1"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#deedf4"/></linearGradient></defs>
+<rect x="48" y="48" width="928" height="928" rx="210" fill="url(#b)"/>
+<path d="M174 305 Q338 226 512 298 Q686 226 850 305 V771 Q685 701 512 778 Q339 701 174 771Z" fill="#082e54" opacity=".4" transform="translate(0 22)"/>
+<path d="M174 285 Q338 206 512 278 Q686 206 850 285 V751 Q685 681 512 758 Q339 681 174 751Z" fill="url(#p)" stroke="#b6d5e6" stroke-width="12"/>
+<path d="M512 281V753" stroke="#8aafc4" stroke-width="12"/>
+<g stroke="#8aa9ba" stroke-width="18" stroke-linecap="round"><path d="M242 430H432M242 505H432M242 580H432M242 655H432M593 505H783M593 580H783M593 655H731"/></g>
+<g fill="#f2a13b"><rect x="232" y="342" width="95" height="30" rx="10"/><rect x="589" y="342" width="95" height="30" rx="10"/></g>
+<path d="M250 176H341L372 132L415 224L459 125L504 211L541 164H641" fill="none" stroke="#ffbb55" stroke-width="22" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="578" y="790" width="250" height="104" rx="28" fill="#f4a23b"/>
+<text x="703" y="863" font-family="Arial, sans-serif" font-size="78" font-weight="bold" text-anchor="middle" fill="#123f65">LOG</text>
+</svg>

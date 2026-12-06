@@ -1,0 +1,145 @@
+"""Native Qt slippy map. Only visible OSM tiles, identified requests and HTTP disk cache."""
+import os
+import math
+import time
+from collections import OrderedDict
+from pathlib import Path
+from PySide6.QtCore import Qt, QPointF, QRectF, QUrl, QStandardPaths, QDateTime
+from PySide6.QtGui import QPainter, QColor, QPen, QPolygonF, QPixmap, QDesktopServices
+from PySide6.QtNetwork import QNetworkAccessManager, QNetworkRequest, QNetworkDiskCache, QNetworkReply
+from PySide6.QtWidgets import QComboBox, QLabel
+from core import value, grid_location
+
+MAX_LAT = 85.05112878
+
+def world_point(lon, lat, size):
+    lat = max(-MAX_LAT, min(MAX_LAT, lat))
+    return QPointF((lon+180)/360*size, (1-math.asinh(math.tan(math.radians(lat)))/math.pi)/2*size)
+
+def coordinates(point, size):
+    return point.x()/size*360-180, math.degrees(math.atan(math.sinh(math.pi*(1-2*point.y()/size))))
+
+def detailed_map_class(base):
+    class DetailedMap(base):
+        def __init__(self):
+            super().__init__()
+            self.level = 2
+            self.center = world_point(0, 20, 1024)
+            self.network = QNetworkAccessManager(self)
+            cache = QNetworkDiskCache(self)
+            directory = Path(os.environ.get('WSJTX_VIEWER_CACHE_DIR', QStandardPaths.writableLocation(QStandardPaths.StandardLocation.CacheLocation)))/'osm-tiles'
+            directory.mkdir(parents=True, exist_ok=True)
+            cache.setCacheDirectory(str(directory)); cache.setMaximumCacheSize(128*1024*1024)
+            self.network.setCache(cache)
+            self.tiles, self.pending, self.retry = OrderedDict(), set(), {}
+            self.tile_error = False
+            self.source = QComboBox(self); self.source.addItems(['OpenStreetMap', 'Offline'])
+            self.source.setToolTip('OpenStreetMap needs internet; downloaded tiles are cached locally')
+            self.layout().insertWidget(0, self.source, 0, Qt.AlignmentFlag.AlignTop)
+            self.source.currentTextChanged.connect(lambda _: self.update())
+            self.grid_toggle.setStyleSheet('QCheckBox {background: white; color: #172b3a; padding: 5px;}')
+            self.attribution = QLabel('<a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>', self)
+            self.attribution.setOpenExternalLinks(True)
+            self.attribution.setStyleSheet('QLabel {background: white; color: #172b3a; padding: 3px;} a {color: #064d85;}')
+            self.attribution.adjustSize()
+        def resizeEvent(self, event):
+            if hasattr(self, 'center'):
+                self.clamp_offset()
+                self.attribution.move(8, max(0,self.height()-self.attribution.height()-5))
+            # QWidget's layout handles map controls.
+        def size_world(self): return 256 * 2**self.level
+        def project(self, lon, lat):
+            if not hasattr(self,'center'): return QPointF(0,0)
+            return world_point(lon,lat,self.size_world()) - self.center + QPointF(self.width()/2,self.height()/2)
+        def unproject(self, point):
+            return coordinates(point + self.center - QPointF(self.width()/2,self.height()/2),self.size_world())
+        def clamp_offset(self):
+            if not hasattr(self,'center'): return
+            size = self.size_world()
+            self.center.setX(max(0,min(size,self.center.x())))
+            self.center.setY(max(0,min(size,self.center.y())))
+        def zoom_by(self, factor, anchor=None):
+            anchor = anchor if anchor is not None else QPointF(self.width()/2,self.height()/2)
+            old = self.level
+            delta = max(1,round(abs(math.log2(factor)))) if factor != 1 else 0
+            self.level = max(1,min(18,old+(delta if factor>1 else -delta)))
+            offset = anchor - QPointF(self.width()/2,self.height()/2)
+            self.center = (self.center + offset)*2**(self.level-old)-offset
+            self.zoom = 2**(self.level-2)
+            self.clamp_offset(); self.update()
+        def reset_view(self):
+            self.level = max(1,min(3,int(math.log2(max(256,min(self.width(),self.height()))/256))))
+            self.center = world_point(0,20,self.size_world()); self.zoom=2**(self.level-2); self.update()
+        def mouseMoveEvent(self,event):
+            if self.drag_origin is not None:
+                self.center -= event.position()-self.drag_origin
+                self.drag_origin=event.position(); self.clamp_offset(); self.update(); return
+            super().mouseMoveEvent(event)
+        def visible_grid_cells(self):
+            if not hasattr(self,'center'): return []
+            left, top = self.unproject(QPointF(0,0)); right,bottom=self.unproject(QPointF(self.width(),self.height()))
+            step_lon, step_lat=(2,1) if self.size_world()/180>=48 else (20,10)
+            cells=[]
+            for x in range(max(0,int((left+180)//step_lon)),min(360//step_lon,int((right+180)//step_lon)+1)):
+                for y in range(max(0,int((bottom+90)//step_lat)),min(180//step_lat,int((top+90)//step_lat)+1)):
+                    lon,lat=-180+x*step_lon,-90+y*step_lat
+                    label=chr(65+int((lon+180)//20))+chr(65+int((lat+90)//10))
+                    if step_lon==2: label+=str(int((lon+180)%20//2))+str(int((lat+90)%10))
+                    cells.append((QRectF(self.project(lon,lat+step_lat),self.project(lon+step_lon,lat)),label))
+            return cells
+        def request_tile(self,key):
+            if key in self.pending or len(self.pending)>=6 or self.retry.get(key,0)>time.monotonic(): return
+            z,x,y=key
+            request=QNetworkRequest(QUrl(f'https://tile.openstreetmap.org/{z}/{x}/{y}.png'))
+            request.setRawHeader(b'User-Agent',b'WSJTX-Log-Viewer/0.2.0 (+https://github.com/Podly27/wsjtx-log-viewer)')
+            request.setAttribute(QNetworkRequest.Attribute.CacheLoadControlAttribute,QNetworkRequest.CacheLoadControl.PreferCache)
+            request.setTransferTimeout(15000)
+            self.pending.add(key); reply=self.network.get(request)
+            reply.finished.connect(lambda: self.tile_finished(key,reply))
+        def tile_finished(self,key,reply):
+            self.pending.discard(key)
+            pixmap=QPixmap()
+            if reply.error()==QNetworkReply.NetworkError.NoError and pixmap.loadFromData(bytes(reply.readAll())):
+                self.tiles[key]=pixmap; self.tile_error=False
+                while len(self.tiles)>256: self.tiles.popitem(last=False)
+                cache=self.network.cache(); metadata=cache.metaData(reply.url())
+                if metadata.isValid() and not metadata.expirationDate().isValid():
+                    metadata.setExpirationDate(QDateTime.currentDateTimeUtc().addDays(7)); cache.updateMetaData(metadata)
+            else:
+                self.retry[key]=time.monotonic()+60; self.tile_error=True
+            reply.deleteLater(); self.update()
+        def paintEvent(self,event):
+            if not hasattr(self,'center'): return
+            p=QPainter(self); p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            p.fillRect(self.rect(),QColor(self.colors['ocean']))
+            origin=QPointF(self.width()/2,self.height()/2)-self.center
+            if self.source.currentText()=='OpenStreetMap':
+                n=2**self.level
+                for x in range(max(0,math.floor(-origin.x()/256)),min(n,math.ceil((self.width()-origin.x())/256))):
+                    for y in range(max(0,math.floor(-origin.y()/256)),min(n,math.ceil((self.height()-origin.y())/256))):
+                        key=(self.level,x,y); point=origin+QPointF(x*256,y*256)
+                        if key in self.tiles: p.drawPixmap(point,self.tiles[key])
+                        else: self.request_tile(key)
+            else:
+                p.setPen(QPen(QColor(self.colors['coast']),.5));p.setBrush(QColor(self.colors['land']))
+                for ring in self.rings: p.drawPolygon(QPolygonF([self.project(*xy[:2]) for xy in ring]))
+            self.attribution.setVisible(self.source.currentText()=='OpenStreetMap')
+            if self.grid_toggle.isChecked():
+                p.setBrush(Qt.BrushStyle.NoBrush)
+                for rect,label in self.visible_grid_cells():
+                    p.setPen(QPen(QColor('#647580'),.7));p.drawRect(rect)
+                    if rect.width()>40 and rect.height()>22:
+                        box=QRectF(rect.center().x()-19,rect.center().y()-8,38,16)
+                        p.fillRect(box,QColor(255,255,255,215));p.setPen(QColor('#233644'));p.drawText(box,Qt.AlignmentFlag.AlignCenter,label)
+            self.hit=[]
+            p.setPen(QPen(QColor('#ffffff'),1.5));p.setBrush(QColor('#b11932'))
+            groups={}
+            for r in self.points:
+                loc=grid_location(value(r,'GRIDSQUARE'))
+                if loc:groups.setdefault(loc,[]).append(value(r,'CALL')+' · '+value(r,'GRIDSQUARE'))
+            for loc,calls in groups.items():
+                point=self.project(*loc);p.drawEllipse(point,5,5);self.hit.append((point,'\n'.join(calls[:20])))
+            if self.tile_error and self.source.currentText()=='OpenStreetMap':
+                p.fillRect(QRectF(8,45,330,24),QColor('#ffffff'));p.setPen(QColor('#172b3a'))
+                p.drawText(14,62,'Map unavailable · retry by panning, or select Offline')
+    return DetailedMap

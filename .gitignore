@@ -7,3 +7,6 @@ dist/
 *.adi
 *.adif
 .DS_Store
+
+*.adi.backup-*
+*.adif.backup-*
