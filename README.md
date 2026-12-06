@@ -4,8 +4,6 @@ English desktop viewer for Windows, Linux and macOS. Reads your **live `wsjtx_lo
 
 ## Screenshots
 
-Screenshots use an empty demonstration log: no personal file paths, station lists or real QSO data.
-
 ### Light
 
 ![WSJT-X Log Viewer in light mode](docs/images/screenshot-light.png)
