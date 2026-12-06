@@ -158,15 +158,25 @@ class Map(QWidget):
             if location:
                 groups.setdefault(location, []).append(value(r, 'CALL') + ' · ' + grid)
                 grid_labels[location] = grid[:4].upper()
+        occupied_labels = []
+        shown_grids = set()
         for location, calls in groups.items():
             point = self.project(*location)
             p.drawEllipse(point, 4, 4)
             self.hit.append((point, '\n'.join(calls[:20])))
             if self.grid_toggle.isChecked() and self.rect().contains(point.toPoint()):
                 label = grid_labels[location]
-                rect = QRectF(point.x()+7, point.y()-9, 43, 18)
-                p.fillRect(rect, QColor(self.colors['ocean']))
-                p.drawText(rect, Qt.AlignmentFlag.AlignCenter, label)
+                if label not in shown_grids:
+                    for dx, dy in [(7,-9), (7,10), (-50,-9), (-50,-28)]:
+                        rect = QRectF(point.x()+dx, point.y()+dy, 43, 18)
+                        if rect.top() < 36 or not self.rect().contains(rect.toRect()):
+                            continue
+                        if any(rect.adjusted(-2,-2,2,2).intersects(other) for other in occupied_labels):
+                            continue
+                        p.fillRect(rect, QColor(self.colors['ocean']))
+                        p.drawText(rect, Qt.AlignmentFlag.AlignCenter, label)
+                        occupied_labels.append(rect); shown_grids.add(label)
+                        break
         p.setPen(QColor(self.colors['text']))
         p.drawText(12, 21, f'STATION MAP  ·  {self.zoom:.1f}×  ·  Scroll to zoom / drag to pan')
     def mouseMoveEvent(self, event):
