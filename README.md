@@ -2,6 +2,18 @@
 
 English desktop viewer for Windows, Linux and macOS. Reads your **live `wsjtx_log.adi` directly**, checks changes every second, and reloads complete QSOs automatically. No import database or upload. Your source log is never written by the viewer.
 
+## Screenshots
+
+Screenshots use an empty demonstration log: no personal file paths, station lists or real QSO data.
+
+### Light
+
+![WSJT-X Log Viewer in light mode](docs/images/screenshot-light.png)
+
+### Dark
+
+![WSJT-X Log Viewer in dark mode](docs/images/screenshot-dark.png)
+
 ## Features
 
 - Light / Dark / System appearance selector, remembered across launches; System follows live OS appearance changes.
