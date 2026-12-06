@@ -7,6 +7,8 @@ English desktop viewer for Windows, Linux and macOS. Reads your **live `wsjtx_lo
 - Light / Dark / System appearance selector, remembered across launches; System follows live OS appearance changes.
 - Sortable QSO table with callsign, UTC date/time, band, frequency, mode, reports and grid.
 - Today / Last 7 days / Last month / Last year / All and a band selector.
+- Resizable window with a bottom-right resize grip and compact controls.
+- Four-character Maidenhead labels at station markers; an optional grid overlay reveals four-character squares when zoomed in (up to 64×).
 - Proportional offline world map with mouse-wheel zoom, +/− buttons, drag-to-pan and Reset, plus an on/off switch and callsign tooltips. Positions use Maidenhead grid centres; QSOs without valid grids remain in the table.
 - Export the current filtered/sorted snapshot as ADI, preserving all original fields and type indicators, including unknown application fields.
 - Remembers the log path and map preference. Detects appends, truncations and file replacements. If the file temporarily disappears or cannot be read, keeps the last successful snapshot and retries.

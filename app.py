@@ -2,11 +2,11 @@ import json
 import sys
 from pathlib import Path
 from datetime import datetime, timezone
-from PySide6.QtCore import Qt, QTimer, QSettings, QAbstractTableModel, QModelIndex, QPointF
+from PySide6.QtCore import Qt, QTimer, QSettings, QAbstractTableModel, QModelIndex, QPointF, QRectF
 from PySide6.QtGui import QColor, QPainter, QPolygonF, QPen
 from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QLabel, QPushButton, QComboBox, QCheckBox, QFileDialog, QMessageBox, QTableView,
-    QHeaderView, QSplitter, QButtonGroup, QToolTip)
+    QHeaderView, QSplitter, QButtonGroup, QToolTip, QSizePolicy, QSizeGrip)
 from themes import apply_theme, COLORS
 from core import LogReader, value, filtered, grid_location, export_adi
 
@@ -63,6 +63,10 @@ class Map(QWidget):
         self.setCursor(Qt.CursorShape.OpenHandCursor)
         controls = QHBoxLayout(self); controls.setContentsMargins(10, 7, 10, 0)
         controls.addStretch()
+        self.grid_toggle = QCheckBox('Grid squares'); self.grid_toggle.setChecked(True)
+        self.grid_toggle.setToolTip('Maidenhead grid: four-character squares appear as you zoom in')
+        self.grid_toggle.toggled.connect(self.update)
+        controls.addWidget(self.grid_toggle, 0, Qt.AlignmentFlag.AlignTop)
         for text, tip, action in [('+', 'Zoom in (or use mouse wheel)', lambda: self.zoom_by(1.5)),
                                   ('−', 'Zoom out', lambda: self.zoom_by(1 / 1.5)),
                                   ('Reset', 'Show the whole world', self.reset_view)]:
@@ -92,7 +96,7 @@ class Map(QWidget):
     def zoom_by(self, factor, anchor=None):
         anchor = anchor if anchor is not None else QPointF(self.width()/2, self.height()/2)
         previous = self.zoom
-        self.zoom = max(1.0, min(16.0, self.zoom * factor))
+        self.zoom = max(1.0, min(64.0, self.zoom * factor))
         ratio = self.zoom / previous
         centre = QPointF(self.width()/2, self.height()/2)
         self.offset = (self.offset + centre - anchor) * ratio - centre + anchor
@@ -111,6 +115,23 @@ class Map(QWidget):
             QToolTip.hideText(); event.accept()
     def mouseReleaseEvent(self, event):
         self.drag_origin = None; self.setCursor(Qt.CursorShape.OpenHandCursor); event.accept()
+    def visible_grid_cells(self):
+        width, height = self.world_size()
+        step_lon, step_lat = (2, 1) if width / 180 >= 38 else (20, 10)
+        origin = self.project(-180, 90)
+        left = max(-180, -180 - origin.x() / width * 360)
+        right = min(180, -180 + (self.width()-origin.x()) / width * 360)
+        bottom = max(-90, 90 - (self.height()-origin.y()) / height * 180)
+        top = min(90, 90 + origin.y() / height * 180)
+        cells = []
+        for x in range(max(0, int((left+180)//step_lon)), min(360//step_lon, int((right+180)//step_lon)+1)):
+            for y in range(max(0, int((bottom+90)//step_lat)), min(180//step_lat, int((top+90)//step_lat)+1)):
+                lon, lat = -180+x*step_lon, -90+y*step_lat
+                field = chr(65+int((lon+180)//20)) + chr(65+int((lat+90)//10))
+                label = field + (str(int((lon+180)%20//2)) + str(int((lat+90)%10)) if step_lon == 2 else '')
+                a, b = self.project(lon,lat+step_lat), self.project(lon+step_lon,lat)
+                cells.append((QRectF(a,b),label))
+        return cells
     def paintEvent(self, event):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -120,16 +141,32 @@ class Map(QWidget):
         for lat in range(-60, 90, 30): p.drawLine(self.project(-180, lat), self.project(180, lat))
         p.setPen(QPen(QColor(self.colors['coast']), .5)); p.setBrush(QColor(self.colors['land']))
         for ring in self.rings: p.drawPolygon(QPolygonF([self.project(*xy[:2]) for xy in ring]))
+        if self.grid_toggle.isChecked():
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            font = p.font(); font.setPointSize(9); p.setFont(font)
+            for rect, label in self.visible_grid_cells():
+                p.setPen(QPen(QColor(self.colors['coast']), .5)); p.drawRect(rect)
+                if rect.width() >= 38 and rect.height() >= 18:
+                    p.setPen(QColor(self.colors['muted']))
+                    p.drawText(rect, Qt.AlignmentFlag.AlignCenter, label)
         self.hit = []
         p.setPen(QPen(QColor(self.colors['text']), 1)); p.setBrush(QColor(self.colors['marker']))
         groups = {}
+        grid_labels = {}
         for r in self.points:
             grid = value(r, 'GRIDSQUARE'); location = grid_location(grid)
-            if location: groups.setdefault(location, []).append(value(r, 'CALL') + ' · ' + grid)
+            if location:
+                groups.setdefault(location, []).append(value(r, 'CALL') + ' · ' + grid)
+                grid_labels[location] = grid[:4].upper()
         for location, calls in groups.items():
             point = self.project(*location)
             p.drawEllipse(point, 4, 4)
             self.hit.append((point, '\n'.join(calls[:20])))
+            if self.grid_toggle.isChecked() and self.rect().contains(point.toPoint()):
+                label = grid_labels[location]
+                rect = QRectF(point.x()+7, point.y()-9, 43, 18)
+                p.fillRect(rect, QColor(self.colors['ocean']))
+                p.drawText(rect, Qt.AlignmentFlag.AlignCenter, label)
         p.setPen(QColor(self.colors['text']))
         p.drawText(12, 21, f'STATION MAP  ·  {self.zoom:.1f}×  ·  Scroll to zoom / drag to pan')
     def mouseMoveEvent(self, event):
@@ -145,6 +182,8 @@ class Window(QMainWindow):
     def __init__(self, settings=None):
         super().__init__()
         self.setWindowTitle('WSJT-X Log Viewer'); self.resize(1240, 800)
+        self.setMinimumSize(760, 560)
+        self.setWindowFlag(Qt.WindowType.WindowMaximizeButtonHint, True)
         self.settings = settings if settings is not None else QSettings('WSJTXViewer', 'LogViewer')
         self.reader, self.records = None, []
         root = QWidget(); self.setCentralWidget(root); layout = QVBoxLayout(root); layout.setContentsMargins(24, 22, 24, 18); layout.setSpacing(14)
@@ -154,20 +193,29 @@ class Window(QMainWindow):
         saved_theme = self.settings.value('theme', 'System')
         self.theme.setCurrentText(saved_theme if saved_theme in ('Light', 'Dark', 'System') else 'System')
         self.theme.currentTextChanged.connect(self.change_theme); top.addWidget(self.theme)
-        self.open_button = QPushButton('Choose log…'); self.open_button.clicked.connect(self.choose); top.addWidget(self.open_button)
-        self.export_button = QPushButton('Export filtered ADI…'); self.export_button.clicked.connect(self.export); top.addWidget(self.export_button); layout.addLayout(top)
+        layout.addLayout(top)
+        actions = QHBoxLayout()
+        self.open_button = QPushButton('Choose log…'); self.open_button.clicked.connect(self.choose); actions.addWidget(self.open_button)
+        self.export_button = QPushButton('Export filtered ADI…'); self.export_button.clicked.connect(self.export); actions.addWidget(self.export_button); actions.addStretch(); layout.addLayout(actions)
         self.path_label = QLabel('Choose wsjtx_log.adi to start live monitoring.'); self.path_label.setTextFormat(Qt.TextFormat.PlainText); self.path_label.setWordWrap(True); layout.addWidget(self.path_label)
         filters = QHBoxLayout(); self.periods = QButtonGroup(self)
         for i, name in enumerate(['Today', 'Last 7 days', 'Last month', 'Last year', 'All']):
             button = QPushButton(name); button.setCheckable(True); button.setChecked(name == 'All'); self.periods.addButton(button, i); filters.addWidget(button)
         self.periods.buttonClicked.connect(self.refresh)
-        filters.addSpacing(15); filters.addWidget(QLabel('Band')); self.band = QComboBox(); self.band.addItem('All bands'); self.band.currentTextChanged.connect(self.refresh); filters.addWidget(self.band); filters.addStretch()
+        layout.addLayout(filters)
+        filters = QHBoxLayout(); filters.addWidget(QLabel('Band')); self.band = QComboBox(); self.band.addItem('All bands'); self.band.currentTextChanged.connect(self.refresh); filters.addWidget(self.band); filters.addStretch()
         self.map_toggle = QCheckBox('Show station map'); self.map_toggle.setChecked(self.settings.value('map', True, type=bool)); self.map_toggle.toggled.connect(self.toggle_map); filters.addWidget(self.map_toggle); layout.addLayout(filters)
         self.summary = QLabel(); layout.addWidget(self.summary)
         split = QSplitter(Qt.Orientation.Vertical); layout.addWidget(split, 1)
         self.table = QTableView(); self.model = Table(); self.table.setModel(self.model); self.table.setSortingEnabled(True); self.table.sortByColumn(0, Qt.SortOrder.DescendingOrder); self.table.setAlternatingRowColors(True); self.table.setSelectionBehavior(QTableView.SelectionBehavior.SelectRows); self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch); split.addWidget(self.table)
         self.map = Map(); split.addWidget(self.map); split.setSizes([420, 260]); self.map.setVisible(self.map_toggle.isChecked())
-        self.status = QLabel('Live monitoring · checks every second · all dates in UTC'); layout.addWidget(self.status)
+        self.status = QLabel('Live monitoring · checks every second · all dates in UTC')
+        self.status.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.path_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.summary.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        footer = QHBoxLayout(); footer.addWidget(self.status, 1)
+        self.size_grip = QSizeGrip(self); footer.addWidget(self.size_grip)
+        layout.addLayout(footer)
         QApplication.instance().styleHints().colorSchemeChanged.connect(self.system_theme_changed)
         self.change_theme(self.theme.currentText())
         self.table.verticalHeader().setDefaultSectionSize(32)
