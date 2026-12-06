@@ -5,8 +5,8 @@ import tempfile
 import unittest
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from app import QApplication, Window
-from PySide6.QtCore import QSettings, Qt
+from app import QApplication, Window, Map
+from PySide6.QtCore import QSettings, Qt, QPointF
 from PySide6.QtGui import QPalette
 from themes import effective_theme
 from core import export_adi
@@ -60,5 +60,25 @@ class GuiTests(unittest.TestCase):
             reopened = Window(settings); reopened.timer.stop()
             self.assertEqual(reopened.theme.currentText(), 'Dark')
             reopened.close()
+
+    def test_map_proportions_zoom_anchor_and_reset(self):
+        app = QApplication.instance() or QApplication([])
+        map_widget = Map()
+        for width, height in [(1200, 240), (600, 600), (800, 400)]:
+            map_widget.resize(width, height)
+            west, east = map_widget.project(-180, 0), map_widget.project(180, 0)
+            north, south = map_widget.project(0, 90), map_widget.project(0, -90)
+            self.assertAlmostEqual((east.x()-west.x())/(south.y()-north.y()), 2)
+        map_widget.resize(800, 400)
+        anchor = map_widget.project(45, 20)
+        map_widget.zoom_by(2, anchor)
+        self.assertAlmostEqual(map_widget.project(45, 20).x(), anchor.x())
+        self.assertAlmostEqual(map_widget.project(45, 20).y(), anchor.y())
+        map_widget.zoom_by(100); self.assertEqual(map_widget.zoom, 16)
+        map_widget.offset = QPointF(100000, -100000); map_widget.clamp_offset()
+        self.assertLess(map_widget.offset.x(), 100000)
+        map_widget.reset_view(); self.assertEqual(map_widget.zoom, 1)
+        self.assertEqual(map_widget.offset, QPointF(0, 0))
+        map_widget.close()
 
 if __name__ == '__main__': unittest.main()

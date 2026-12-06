@@ -57,14 +57,60 @@ class Map(QWidget):
         self.setMouseTracking(True)
         self.points, self.hit = [], []
         self.colors = COLORS['Light']
+        self.zoom = 1.0
+        self.offset = QPointF(0, 0)
+        self.drag_origin = None
+        self.setCursor(Qt.CursorShape.OpenHandCursor)
+        controls = QHBoxLayout(self); controls.setContentsMargins(10, 7, 10, 0)
+        controls.addStretch()
+        for text, tip, action in [('+', 'Zoom in (or use mouse wheel)', lambda: self.zoom_by(1.5)),
+                                  ('−', 'Zoom out', lambda: self.zoom_by(1 / 1.5)),
+                                  ('Reset', 'Show the whole world', self.reset_view)]:
+            button = QPushButton(text); button.setToolTip(tip)
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            button.setFixedSize(62 if text == 'Reset' else 34, 30)
+            button.clicked.connect(action)
+            controls.addWidget(button, 0, Qt.AlignmentFlag.AlignTop)
         data = json.loads((Path(__file__).parent / 'assets/land.geojson').read_text())
         self.rings = []
         for f in data['features']:
             g = f['geometry']
             polygons = g['coordinates'] if g['type'] == 'MultiPolygon' else [g['coordinates']]
             self.rings.extend(p[0] for p in polygons)
+    def world_size(self):
+        width = min(self.width(), self.height() * 2) * self.zoom
+        return width, width / 2
+    def clamp_offset(self):
+        width, height = self.world_size()
+        limit_x, limit_y = max(0, (width - self.width()) / 2), max(0, (height - self.height()) / 2)
+        self.offset = QPointF(max(-limit_x, min(limit_x, self.offset.x())),
+                              max(-limit_y, min(limit_y, self.offset.y())))
     def project(self, lon, lat):
-        return QPointF((lon + 180) / 360 * self.width(), (90 - lat) / 180 * self.height())
+        width, height = self.world_size()
+        return QPointF(self.width()/2 + self.offset.x() + lon/360 * width,
+                       self.height()/2 + self.offset.y() - lat/180 * height)
+    def zoom_by(self, factor, anchor=None):
+        anchor = anchor if anchor is not None else QPointF(self.width()/2, self.height()/2)
+        previous = self.zoom
+        self.zoom = max(1.0, min(16.0, self.zoom * factor))
+        ratio = self.zoom / previous
+        centre = QPointF(self.width()/2, self.height()/2)
+        self.offset = (self.offset + centre - anchor) * ratio - centre + anchor
+        self.clamp_offset(); self.update()
+    def reset_view(self):
+        self.zoom = 1.0; self.offset = QPointF(0, 0); self.update()
+    def resizeEvent(self, event):
+        self.clamp_offset(); super().resizeEvent(event)
+    def wheelEvent(self, event):
+        if event.angleDelta().y():
+            self.zoom_by(1.25 ** (event.angleDelta().y() / 120), event.position())
+        event.accept()
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.drag_origin = event.position(); self.setCursor(Qt.CursorShape.ClosedHandCursor)
+            QToolTip.hideText(); event.accept()
+    def mouseReleaseEvent(self, event):
+        self.drag_origin = None; self.setCursor(Qt.CursorShape.OpenHandCursor); event.accept()
     def paintEvent(self, event):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -85,8 +131,11 @@ class Map(QWidget):
             p.drawEllipse(point, 4, 4)
             self.hit.append((point, '\n'.join(calls[:20])))
         p.setPen(QColor(self.colors['text']))
-        p.drawText(12, 21, 'STATION MAP  /  Maidenhead grid centres  /  Natural Earth')
+        p.drawText(12, 21, f'STATION MAP  ·  {self.zoom:.1f}×  ·  Scroll to zoom / drag to pan')
     def mouseMoveEvent(self, event):
+        if self.drag_origin is not None:
+            self.offset += event.position() - self.drag_origin
+            self.drag_origin = event.position(); self.clamp_offset(); self.update(); return
         for point, label in self.hit:
             if (point - event.position()).manhattanLength() < 12:
                 QToolTip.showText(event.globalPosition().toPoint(), label, self); return
