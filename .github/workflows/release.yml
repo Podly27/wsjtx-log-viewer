@@ -41,7 +41,8 @@ jobs:
           from pathlib import Path
           name = 'WSJTX-Log-Viewer-${{ matrix.platform }}'
           if sys.platform == 'darwin':
-              shutil.make_archive(name, 'zip', 'dist', 'WSJTX-Log-Viewer.app')
+              import subprocess
+              subprocess.run(['ditto', '-c', '-k', '--sequesterRsrc', '--keepParent', 'dist/WSJTX-Log-Viewer.app', name + '.zip'], check=True)
           elif sys.platform == 'win32':
               shutil.make_archive(name, 'zip', 'dist', 'WSJTX-Log-Viewer')
           else:

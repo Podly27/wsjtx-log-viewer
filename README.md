@@ -8,7 +8,7 @@ English desktop viewer for Windows, Linux and macOS. Reads your **live `wsjtx_lo
 - Sortable QSO table with callsign, UTC date/time, band, frequency, mode, reports and grid.
 - Today / Last 7 days / Last month / Last year / All and a band selector.
 - Resizable window with a bottom-right resize grip and compact controls.
-- Four-character Maidenhead labels at station markers; an optional grid overlay reveals four-character squares when zoomed in (up to 64×).
+- An optional Maidenhead grid overlay reveals labelled four-character squares when zoomed in (up to 64×). Station markers remain uncluttered; hover for callsign and locator.
 - Proportional offline world map with mouse-wheel zoom, +/− buttons, drag-to-pan and Reset, plus an on/off switch and callsign tooltips. Positions use Maidenhead grid centres; QSOs without valid grids remain in the table.
 - Export the current filtered/sorted snapshot as ADI, preserving all original fields and type indicators, including unknown application fields.
 - Remembers the log path and map preference. Detects appends, truncations and file replacements. If the file temporarily disappears or cannot be read, keeps the last successful snapshot and retries.
@@ -47,17 +47,18 @@ Builds must run on their target OS. Output is `dist/WSJTX-Log-Viewer/` (Windows/
 
 ## GitHub downloads
 
-The included workflow tests and builds Windows x64, Linux x64, macOS Intel and Apple Silicon. Push to main for downloadable Actions artifacts. Push a version tag after connecting a GitHub repository to publish downloadable GitHub Release archives:
+Download portable apps from [GitHub Releases](https://github.com/Podly27/wsjtx-log-viewer/releases/latest): Windows x64, Linux x64, macOS Intel and Apple Silicon. Release archives appear after all platform builds and tests succeed.
 
-```sh
-git remote add origin https://github.com/YOUR_ACCOUNT/wsjtx-log-viewer.git
-git push -u origin main
-git tag v0.1.0
-git push origin v0.1.0
-```
+Extract the full archive. On macOS, move **WSJTX-Log-Viewer.app** to Applications. On Windows, run **WSJTX-Log-Viewer.exe** inside the extracted folder. On Linux, run **./WSJTX-Log-Viewer** inside the extracted folder.
 
-Cross-platform workflow builds have not run until the repository is pushed. Local validation covers the current macOS host only. No signing certificates or credentials are included.
+The included GitHub Actions workflow runs tests and native builds. Maintainers can publish the next release by pushing a version tag, for example `git tag v0.1.1 && git push origin v0.1.1`. Builds are unsigned; signing/notarization is not configured.
 
 ## Data and format
 
 Map data: Natural Earth 1:110m land, public domain, from https://github.com/nvkelso/natural-earth-vector/blob/master/geojson/ne_110m_land.geojson . ADI parsing follows length-delimited fields and EOH/EOR markers: https://adif.org/adif/ . ASCII WSJT-X logs are supported; UTF-8 and legacy Latin-1 text are accepted. This application is independent of the WSJT-X project.
+
+---
+
+If you enjoy WSJT-X Log Viewer, you can [buy me a coffee](https://www.buymeacoffee.com/ok2ikt). Completely optional — thanks for your support!
+
+<a href="https://www.buymeacoffee.com/ok2ikt"><img src="docs/images/buy-me-a-coffee.png" alt="Buy me a coffee QR code" width="110"></a>
