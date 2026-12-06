@@ -14,6 +14,18 @@ Screenshots use an empty demonstration log: no personal file paths, station list
 
 ![WSJT-X Log Viewer in dark mode](docs/images/screenshot-dark.png)
 
+## Screenshots
+
+Screenshots use an empty demonstration log: no personal file paths, station lists or real QSO data.
+
+### Light
+
+![WSJT-X Log Viewer in light mode](docs/images/screenshot-light.png)
+
+### Dark
+
+![WSJT-X Log Viewer in dark mode](docs/images/screenshot-dark.png)
+
 ## Features
 
 - Light / Dark / System appearance selector, remembered across launches; System follows live OS appearance changes.
