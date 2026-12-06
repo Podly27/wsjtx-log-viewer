@@ -1,8 +1,10 @@
+import os
+import subprocess
 import json
 import sys
 from pathlib import Path
 from datetime import datetime, timezone
-from PySide6.QtCore import Qt, QTimer, QSettings, QAbstractTableModel, QModelIndex, QPointF, QRectF
+from PySide6.QtCore import Qt, QTimer, QSettings, QAbstractTableModel, QModelIndex, QPointF, QRectF, QStandardPaths
 from PySide6.QtGui import QColor, QPainter, QPolygonF, QPen, QIcon
 from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QLabel, QPushButton, QComboBox, QCheckBox, QFileDialog, QMessageBox, QTableView,
@@ -10,6 +12,8 @@ from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, 
 from themes import apply_theme, COLORS
 from detailmap import detailed_map_class
 from editor import QsoEditor
+from drafts import DraftStore
+from editing import logger_running
 from core import parse_adi
 from core import LogReader, value, filtered, grid_location, export_adi
 
@@ -21,6 +25,7 @@ class Table(QAbstractTableModel):
     def __init__(self):
         super().__init__()
         self.records = []
+        self.changed_cells = {}
         self.column, self.order = 0, Qt.SortOrder.DescendingOrder
     def rowCount(self, parent=QModelIndex()): return 0 if parent.isValid() else len(self.records)
     def columnCount(self, parent=QModelIndex()): return 0 if parent.isValid() else len(COLUMNS)
@@ -28,12 +33,17 @@ class Table(QAbstractTableModel):
         if role == Qt.ItemDataRole.DisplayRole:
             return COLUMNS[section][0] if orientation == Qt.Orientation.Horizontal else section + 1
     def data(self, index, role):
+        if index.isValid() and COLUMNS[index.column()][1] in self.changed_cells.get(id(self.records[index.row()]), set()):
+            if role == Qt.ItemDataRole.BackgroundRole: return QColor('#fff0b3')
+            if role == Qt.ItemDataRole.ForegroundRole: return QColor('#382f13')
+            if role == Qt.ItemDataRole.ToolTipRole: return 'Temporary correction · not yet saved to the original log'
         if index.isValid() and role == Qt.ItemDataRole.DisplayRole:
             v = value(self.records[index.row()], COLUMNS[index.column()][1])
             if index.column() == 0 and len(v) == 8: return f'{v[:4]}-{v[4:6]}-{v[6:]}'
             if index.column() == 1 and len(v) >= 4: return ':'.join([v[:2], v[2:4]] + ([v[4:6]] if len(v) == 6 else []))
             return v
-    def replace(self, records):
+    def replace(self, records, changed_cells=None):
+        self.changed_cells = changed_cells or {}
         self.beginResetModel()
         self.records = list(records)
         self._sort()
@@ -182,6 +192,7 @@ class Window(QMainWindow):
         self.setWindowFlag(Qt.WindowType.WindowMaximizeButtonHint, True)
         self.settings = settings if settings is not None else QSettings('WSJTXViewer', 'LogViewer')
         self.reader, self.records = None, []
+        self.drafts = None; self.origins = {}; self.logger_was_running = None; self.prompt_active = False
         root = QWidget(); self.setCentralWidget(root); layout = QVBoxLayout(root); layout.setContentsMargins(24, 22, 24, 18); layout.setSpacing(14)
         top = QHBoxLayout(); title = QLabel('WSJT-X  /  Log Viewer'); title.setStyleSheet('font-size:25px;font-weight:700'); top.addWidget(title); top.addStretch()
         top.addWidget(QLabel('Appearance'))
@@ -192,7 +203,9 @@ class Window(QMainWindow):
         layout.addLayout(top)
         actions = QHBoxLayout()
         self.open_button = QPushButton('Choose log…'); self.open_button.clicked.connect(self.choose); actions.addWidget(self.open_button)
-        self.export_button = QPushButton('Export filtered ADI…'); self.export_button.clicked.connect(self.export); actions.addWidget(self.export_button); actions.addStretch(); layout.addLayout(actions)
+        self.export_button = QPushButton('Export filtered ADI…'); self.export_button.clicked.connect(self.export); actions.addWidget(self.export_button)
+        self.save_pending = QPushButton('Save to original…'); self.save_pending.clicked.connect(self.offer_save); actions.addWidget(self.save_pending)
+        self.discard_pending = QPushButton('Discard edits…'); self.discard_pending.clicked.connect(self.discard_edits); actions.addWidget(self.discard_pending); actions.addStretch(); layout.addLayout(actions)
         self.path_label = QLabel('Choose wsjtx_log.adi to start live monitoring.'); self.path_label.setTextFormat(Qt.TextFormat.PlainText); self.path_label.setWordWrap(True); layout.addWidget(self.path_label)
         filters = QHBoxLayout(); self.periods = QButtonGroup(self)
         for i, name in enumerate(['Today', 'Last 7 days', 'Last month', 'Last year', 'All']):
@@ -217,6 +230,7 @@ class Window(QMainWindow):
         QApplication.instance().styleHints().colorSchemeChanged.connect(self.system_theme_changed)
         self.change_theme(self.theme.currentText())
         self.table.verticalHeader().setDefaultSectionSize(32)
+        self.logger_timer = QTimer(self); self.logger_timer.timeout.connect(self.check_logger); self.logger_timer.start(2000)
         self.timer = QTimer(self); self.timer.timeout.connect(self.poll); self.timer.start(1000)
         self.refresh()
         path = self.settings.value('path', '')
@@ -231,18 +245,57 @@ class Window(QMainWindow):
         menu=QMenu(self);action=menu.addAction('Edit QSO…')
         if menu.exec(self.table.viewport().mapToGlobal(position)) != action:return
         try:
-            snapshot=self.reader.path.read_bytes()
-            try:text=snapshot.decode('utf-8-sig')
-            except UnicodeDecodeError:text=snapshot.decode('latin-1')
-            current=parse_adi(text)
-            if current!=self.records:raise ValueError('The log changed. Wait for reload, then reopen the editor.')
-            source_index=next(i for i,r in enumerate(self.records) if r is record)
-            editor=QsoEditor(self,record,self.reader.path,snapshot,source_index)
+            source_index=self.origins[id(record)]
+            base=dict(self.records[source_index])
+            def save_temporary(fields):
+                # Incoming QSOs may have arrived while the editor was open.
+                if source_index >= len(self.records) or self.records[source_index] != base:
+                    raise RuntimeError('The source QSO changed. Reopen the editor before saving.')
+                self.drafts.stage(self.records,source_index,fields)
+            editor=QsoEditor(self,record,save_temporary)
             if editor.exec()==QDialog.DialogCode.Accepted:
-                self.poll(force=True)
-                self.status.setText('QSO saved · Backup: '+str(editor.backup))
-        except (OSError,ValueError,StopIteration) as e:
+                self.refresh()
+                self.status.setText('Temporary changes saved · original log unchanged')
+        except (OSError,ValueError,KeyError) as e:
             QMessageBox.warning(self,'Cannot edit QSO',str(e))
+    def check_logger(self):
+        if not self.drafts or not self.drafts.entries: return
+        try: running=logger_running()
+        except (OSError,RuntimeError,subprocess.SubprocessError): return
+        previous=self.logger_was_running; self.logger_was_running=running
+        if previous is True and not running: self.offer_save()
+    def offer_save(self):
+        if self.prompt_active or not self.drafts or not self.drafts.entries: return False
+        self.prompt_active=True
+        try:
+            if logger_running():
+                QMessageBox.information(self,'Temporary edits kept','Close WSJT-X to save changes to the original log. Export already includes the corrections.')
+                return False
+            answer=QMessageBox.question(self,'Save corrections to original log?',
+                f'Save {len(self.drafts.entries)} corrected QSOs and overwrite the original log? A backup will be created.\n\nNo keeps the temporary changes for later and for export.',
+                QMessageBox.StandardButton.Yes|QMessageBox.StandardButton.No,QMessageBox.StandardButton.No)
+            if answer != QMessageBox.StandardButton.Yes: return False
+            backup=self.drafts.commit()
+            self.poll(force=True); self.refresh()
+            self.status.setText('Changes saved to original · Backup: '+str(backup))
+            return True
+        except (OSError,RuntimeError,ValueError,subprocess.SubprocessError) as e:
+            QMessageBox.warning(self,'Original log not changed',str(e)); return False
+        finally: self.prompt_active=False
+    def discard_edits(self):
+        if not self.drafts or not self.drafts.entries:return
+        if QMessageBox.question(self,'Discard temporary edits?','Discard all temporary corrections for this log? The original log will not be changed.',
+            QMessageBox.StandardButton.Yes|QMessageBox.StandardButton.No,QMessageBox.StandardButton.No)==QMessageBox.StandardButton.Yes:
+            try:self.drafts.discard(); self.refresh()
+            except OSError as e:QMessageBox.warning(self,'Cannot discard edits',str(e))
+    def closeEvent(self,event):
+        if self.drafts and self.drafts.entries:
+            box=QMessageBox(self);box.setWindowTitle('Temporary corrections');box.setText('Keep temporary corrections for next time, or save them to the original log?')
+            save=box.addButton('Save to original…',QMessageBox.ButtonRole.AcceptRole)
+            keep=box.addButton('Keep temporary changes',QMessageBox.ButtonRole.ActionRole)
+            cancel=box.addButton(QMessageBox.StandardButton.Cancel);box.setDefaultButton(keep);box.exec()
+            if box.clickedButton()==cancel or (box.clickedButton()==save and not self.offer_save()):event.ignore();return
+        event.accept()
     def change_theme(self, mode):
         self.settings.setValue('theme', mode)
         self.map.colors = apply_theme(QApplication.instance(), mode)
@@ -256,27 +309,54 @@ class Window(QMainWindow):
         path, _ = QFileDialog.getOpenFileName(self, 'Choose WSJT-X live log', str(Path.home()), 'ADIF logs (*.adi *.adif);;All files (*)')
         if path: self.watch(path)
     def watch(self, path):
+        try:
+            directory=os.environ.get('WSJTX_VIEWER_DRAFT_DIR',str(Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppLocalDataLocation))/'pending-edits'))
+            drafts=DraftStore(path,directory)
+        except (OSError,ValueError) as e:
+            QMessageBox.warning(self,'Cannot load temporary corrections',str(e));return
+        self.drafts=drafts; self.logger_was_running=None
+        try:self.logger_was_running=logger_running()
+        except (OSError,RuntimeError,subprocess.SubprocessError):pass
         self.reader = LogReader(path); self.settings.setValue('path', path); self.path_label.setText('LIVE LOG  ·  ' + path); self.poll(force=True)
+        if self.drafts.entries and self.logger_was_running is False: QTimer.singleShot(0,self.offer_save)
     def poll(self, force=False):
         if not self.reader: return
         try:
             records = self.reader.read_if_changed(force)
             if records is not None:
                 self.records = records
-                old = self.band.currentText(); bands = sorted({value(r, 'BAND').lower() for r in records if value(r, 'BAND')})
+                old = self.band.currentText(); bands = sorted({value(r, 'BAND').lower() for r in self.corrected_records() if value(r, 'BAND')})
                 self.band.blockSignals(True); self.band.clear(); self.band.addItems(['All bands'] + sorted(set(bands + ([old] if old != 'All bands' else [])))); self.band.setCurrentText(old); self.band.blockSignals(False)
                 self.refresh()
             self.status.setText('Watching for changes · Last checked ' + datetime.now(timezone.utc).strftime('%H:%M:%S UTC'))
         except (OSError, ValueError) as e:
             self.status.setText('Waiting for readable log · ' + str(e) + ' · Displaying last successful snapshot')
+    def corrected_records(self):
+        if self.drafts:
+            records,self.changed_cells,self.origins=self.drafts.overlay(self.records)
+            return records
+        self.changed_cells={};self.origins={id(r):i for i,r in enumerate(self.records)}
+        return self.records
     def refresh(self, *args):
         button = self.periods.checkedButton(); period = button.text() if button else 'All'
-        self.visible = filtered(self.records, period, self.band.currentText())
-        self.model.replace(self.visible); self.map.points = self.visible; self.map.update()
+        corrected=self.corrected_records()
+        selected_band=self.band.currentText()
+        bands=sorted({value(r,'BAND').lower() for r in corrected if value(r,'BAND')})
+        if selected_band != 'All bands' and selected_band not in bands: bands.append(selected_band)
+        self.band.blockSignals(True);self.band.clear();self.band.addItems(['All bands']+bands);self.band.setCurrentText(selected_band);self.band.blockSignals(False)
+        self.visible = filtered(corrected, period, selected_band)
+        self.model.replace(self.visible,self.changed_cells); self.map.points = self.visible; self.map.update()
         mapped = sum(grid_location(value(r, 'GRIDSQUARE')) is not None for r in self.visible)
         self.summary.setText(f'{len(self.visible):,} / {len(self.records):,} QSOs  ·  {len({value(r, "CALL").upper() for r in self.visible}):,} stations  ·  {mapped:,} QSOs with map location')
-        self.export_button.setEnabled(bool(self.visible))
+        pending=len(self.drafts.entries) if self.drafts else 0
+        conflicts=len(self.drafts.conflicts) if self.drafts else 0
+        if pending:self.summary.setText(self.summary.text()+f'  ·  {pending} temporary edits (yellow)')
+        if conflicts:self.summary.setText(self.summary.text()+f'  ·  {conflicts} source conflicts: edits kept, export paused')
+        self.save_pending.setEnabled(bool(pending));self.discard_pending.setEnabled(bool(pending))
+        self.export_button.setEnabled(bool(self.visible) and not conflicts)
     def export(self):
+        if self.drafts and self.drafts.conflicts:
+            QMessageBox.warning(self,'Export paused','An edited source QSO changed or disappeared. Resolve or discard the temporary edits first.');return
         path, _ = QFileDialog.getSaveFileName(self, 'Export filtered QSOs', 'wsjtx_filtered.adi', 'ADIF log (*.adi)')
         if not path: return
         if not Path(path).suffix: path += '.adi'

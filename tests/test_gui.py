@@ -5,6 +5,7 @@ import tempfile
 import unittest
 _cache = tempfile.TemporaryDirectory()
 os.environ['WSJTX_VIEWER_CACHE_DIR'] = _cache.name
+os.environ['WSJTX_VIEWER_DRAFT_DIR'] = os.path.join(_cache.name,'drafts')
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app import QApplication, Window, Map
@@ -112,5 +113,34 @@ class GuiTests(unittest.TestCase):
         projected = widget.project(*location)
         self.assertAlmostEqual(projected.x(),anchor.x()); self.assertAlmostEqual(projected.y(),anchor.y())
         widget.close()
+
+    def test_temporary_editor_yellow_export_and_close_prompt(self):
+        from unittest.mock import patch
+        from PySide6.QtWidgets import QMessageBox
+        from core import parse_adi, value
+        from editor import QsoEditor
+        app = QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as d:
+            path=Path(d)/'wsjtx_log.adi';r=record();r['MODE']=('FT8','');path.write_text(export_adi([r]))
+            snapshot=path.read_bytes()
+            settings=QSettings(str(Path(d)/'settings.ini'),QSettings.Format.IniFormat);settings.setValue('path',str(path))
+            w=Window(settings);w.timer.stop();w.logger_timer.stop();w.map.source.setCurrentText('Offline')
+            editor=QsoEditor(w,r,lambda fields:w.drafts.stage(w.records,0,fields))
+            editor.inputs['CALL'].setText('OK2IKT');editor.inputs['BAND'].setText('40m');editor.save();w.refresh()
+            self.assertEqual(editor.result(),1);self.assertEqual(path.read_bytes(),snapshot)
+            self.assertEqual(value(w.model.records[0],'CALL'),'OK2IKT')
+            self.assertEqual(w.model.data(w.model.index(0,2),Qt.ItemDataRole.BackgroundRole).name(),'#fff0b3')
+            self.assertIsNone(w.model.data(w.model.index(0,0),Qt.ItemDataRole.BackgroundRole))
+            self.assertGreaterEqual(w.band.findText('40m'),0)
+            self.assertEqual(value(parse_adi(export_adi(w.model.records))[0],'CALL'),'OK2IKT')
+            w.logger_was_running=True
+            with patch('app.logger_running',return_value=False),patch.object(QMessageBox,'question',return_value=QMessageBox.StandardButton.No) as question:
+                w.check_logger();w.check_logger();self.assertEqual(question.call_count,1)
+            self.assertTrue(w.drafts.entries);self.assertEqual(path.read_bytes(),snapshot)
+            with patch('app.logger_running',return_value=False),patch('drafts.logger_running',return_value=False),patch.object(QMessageBox,'question',return_value=QMessageBox.StandardButton.Yes):
+                self.assertTrue(w.offer_save())
+            self.assertEqual(value(parse_adi(path.read_text())[0],'CALL'),'OK2IKT')
+            self.assertIsNone(w.model.data(w.model.index(0,2),Qt.ItemDataRole.BackgroundRole))
+            self.assertFalse(w.drafts.entries);w.close()
 
 if __name__ == '__main__': unittest.main()

@@ -1,6 +1,6 @@
 # WSJT-X Log Viewer
 
-English desktop viewer for Windows, Linux and macOS. Reads your **live `wsjtx_log.adi` directly**, checks changes every second, and reloads complete QSOs automatically. No import database or upload. Viewing never changes your source log. Explicit QSO edits can be saved after closing WSJT-X; every save creates a backup.
+English desktop viewer for Windows, Linux and macOS. Reads your **live `wsjtx_log.adi` directly**, checks changes every second, and reloads complete QSOs automatically. No import database or upload. Viewing never changes your source log. QSO edits are stored in a separate temporary file and highlighted pale yellow. The original is overwritten only after confirmation with WSJT-X closed; a backup is created.
 
 ## Features
 
@@ -11,7 +11,7 @@ English desktop viewer for Windows, Linux and macOS. Reads your **live `wsjtx_lo
 - An optional Maidenhead grid overlay reveals labelled four-character squares when zoomed in (up to 64×). Station markers remain uncluttered; hover for callsign and locator.
 - Detailed OpenStreetMap tiles with local HTTP cache, zoom to street level, and an Offline Natural Earth fallback. Online tiles require internet.
 - Proportional world map with mouse-wheel zoom, +/− buttons, drag-to-pan and Reset, plus an on/off switch and callsign tooltips. Positions use Maidenhead grid centres; QSOs without valid grids remain in the table.
-- Right-click a table row → **Edit QSO…** to edit callsign, date/time, band, frequency, mode, reports, grid and name. Close WSJT-X before saving. A timestamped backup is saved next to the log; concurrent log changes cancel the save.
+- Right-click a table row → **Edit QSO…** to edit callsign, date/time, band, frequency, mode, reports, grid and name. Save temporary changes while WSJT-X is running. Corrected cells turn pale yellow; filters, map and ADI export use the corrections immediately. When WSJT-X closes, the viewer asks whether to overwrite the original with a backup. Choose No to keep the temporary edits. Drafts survive viewer restarts and incoming QSOs; conflicts pause export and overwrite until resolved or discarded. You can also use Save to original… manually.
 - Export the current filtered/sorted snapshot as ADI, preserving all original fields and type indicators, including unknown application fields.
 - Remembers the log path and map preference. Detects appends, truncations and file replacements. If the file temporarily disappears or cannot be read, keeps the last successful snapshot and retries.
 
