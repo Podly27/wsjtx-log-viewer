@@ -1,6 +1,6 @@
 # WSJT-X Log Viewer
 
-English desktop viewer for Windows, Linux and macOS. Reads your **live `wsjtx_log.adi` directly**, checks changes every second, and reloads complete QSOs automatically. No import database or upload. Your source log is never written by the viewer.
+English desktop viewer for Windows, Linux and macOS. Reads your **live `wsjtx_log.adi` directly**, checks changes every second, and reloads complete QSOs automatically. No import database or upload. Viewing never changes your source log. QSO edits are stored in a separate temporary file and highlighted pale yellow. The original is overwritten only after confirmation with WSJT-X closed; a backup is created.
 
 ## Screenshots
 
@@ -19,7 +19,10 @@ English desktop viewer for Windows, Linux and macOS. Reads your **live `wsjtx_lo
 - Today / Last 7 days / Last month / Last year / All and a band selector.
 - Resizable window with a bottom-right resize grip and compact controls.
 - An optional Maidenhead grid overlay reveals labelled four-character squares when zoomed in (up to 64×). Station markers remain uncluttered; hover for callsign and locator.
-- Proportional offline world map with mouse-wheel zoom, +/− buttons, drag-to-pan and Reset, plus an on/off switch and callsign tooltips. Positions use Maidenhead grid centres; QSOs without valid grids remain in the table.
+- Detailed OpenStreetMap tiles with local HTTP cache, zoom to street level, and an Offline Natural Earth fallback. Online tiles require internet.
+- Proportional world map with mouse-wheel zoom, +/− buttons, drag-to-pan and Reset, plus an on/off switch and callsign tooltips. Positions use Maidenhead grid centres; QSOs without valid grids remain in the table.
+- Right-click QSO editing with temporary corrections, pale yellow cells and confirmation before overwriting the original log.
+- QRZ.com XML lookups for cached station profile coordinates, configured from **QRZ.com…**.
 - Export the current filtered/sorted snapshot as ADI, preserving all original fields and type indicators, including unknown application fields.
 - Remembers the log path and map preference. Detects appends, truncations and file replacements. If the file temporarily disappears or cannot be read, keeps the last successful snapshot and retries.
 
@@ -45,6 +48,29 @@ WSJT-X instances/custom configurations can use other directories; select the act
 
 Dates are UTC. Last 7 days includes today and six preceding dates. Last month/year are rolling calendar windows including both endpoints (month-end clamped). All includes undated records; date filters exclude them and future dates. Bands come from the log's BAND field.
 
+## Editing QSOs
+
+1. Right-click a QSO and choose **Edit QSO…**.
+2. Edit the callsign, UTC date/time, band, frequency, mode, reports, locator or name.
+3. Click **Save temporary changes**. The original log remains unchanged; corrected cells turn pale yellow.
+
+Filters, the map and **Export filtered ADI…** use the corrected data immediately. Temporary edits survive restarts and new QSOs arriving from WSJT-X.
+
+When WSJT-X closes, the viewer asks whether to save the corrections and overwrite the original log. **Yes** creates a timestamped backup beside the log before saving. **No** keeps the temporary edits for later and for export. Use **Save to original…** to retry, or **Discard edits…** to remove the pending corrections. Saving to the original requires WSJT-X to be closed.
+
+If an edited source QSO changes or disappears, the viewer retains the temporary correction and reports a conflict. Export and overwrite are paused until the conflict is resolved or the temporary edits are discarded.
+
+## QRZ.com locations
+
+1. Click **QRZ.com…** and enter your QRZ username and password.
+2. Click **Test login**. Full coordinates require appropriate QRZ XML subscription access.
+3. Choose **Filtered stations** or **Selected stations**. For the latter, select the QSO rows in the table first.
+4. Click **Download positions**. Duplicate callsigns are queried once and cached positions are skipped unless **Refresh locations already downloaded** is checked.
+
+Use **Stop** to cancel a download while keeping the positions already received. **Use QRZ coordinates on the map** switches between QRZ locations and the original grid-based positions. Password and session key stay in memory and are never saved to settings or the position cache; re-enter the password after restarting the app.
+
+Downloaded coordinates are cached locally and can be refreshed or disabled. The map prefers QRZ coordinates when enabled, falling back to Maidenhead grid centres. Hover a station to see the source and download date. QRZ profile coordinates can differ from a portable or historical QSO location; country-centre responses are ignored. QSO records and ADI exports are not modified by QRZ lookups. [QRZ XML API documentation](https://www.qrz.com/docs/xml/current_spec.html).
+
 ## Test and build
 
 ```sh
@@ -57,6 +83,8 @@ Builds must run on their target OS. Output is `dist/WSJTX-Log-Viewer/` (Windows/
 
 ## GitHub downloads
 
+The published **v0.1.0** packages do not yet include the development features OpenStreetMap, QSO editing or QRZ.com lookups described above.
+
 Download portable apps from [GitHub Releases](https://github.com/Podly27/wsjtx-log-viewer/releases/latest): Windows x64, Linux x64, macOS Intel and Apple Silicon. Release archives appear after all platform builds and tests succeed.
 
 Extract the full archive. On macOS, move **WSJTX-Log-Viewer.app** to Applications. On Windows, run **WSJTX-Log-Viewer.exe** inside the extracted folder. On Linux, run **./WSJTX-Log-Viewer** inside the extracted folder.
@@ -64,6 +92,8 @@ Extract the full archive. On macOS, move **WSJTX-Log-Viewer.app** to Application
 The included GitHub Actions workflow runs tests and native builds. Maintainers can publish the next release by pushing a version tag, for example `git tag v0.1.1 && git push origin v0.1.1`. Builds are unsigned; signing/notarization is not configured.
 
 ## Data and format
+
+Online maps: © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). Only visible tiles are requested, with an application User-Agent and a persistent cache; no bulk download or prefetch. [Tile usage policy](https://operations.osmfoundation.org/policies/tiles/).
 
 Map data: Natural Earth 1:110m land, public domain, from https://github.com/nvkelso/natural-earth-vector/blob/master/geojson/ne_110m_land.geojson . ADI parsing follows length-delimited fields and EOH/EOR markers: https://adif.org/adif/ . ASCII WSJT-X logs are supported; UTF-8 and legacy Latin-1 text are accepted. This application is independent of the WSJT-X project.
 
