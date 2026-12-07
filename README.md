@@ -47,6 +47,12 @@ WSJT-X instances/custom configurations can use other directories; select the act
 
 Dates are UTC. Last 7 days includes today and six preceding dates. Last month/year are rolling calendar windows including both endpoints (month-end clamped). All includes undated records; date filters exclude them and future dates. Bands come from the log's BAND field.
 
+## QRZ.com locations
+
+Click **QRZ.com…** to configure your QRZ username and password, test the login, and download profile coordinates for filtered or selected stations. Full coordinates require appropriate QRZ XML subscription access. Password and session key stay in memory and are never saved to settings or the position cache.
+
+Downloaded coordinates are cached locally and can be refreshed or disabled. The map prefers QRZ coordinates when enabled, falling back to Maidenhead grid centres. Hover a station to see the source and download date. QRZ profile coordinates can differ from a portable or historical QSO location; country-centre responses are ignored. QSO records and ADI exports are not modified by QRZ lookups. [QRZ XML API documentation](https://www.qrz.com/docs/xml/current_spec.html).
+
 ## Test and build
 
 ```sh

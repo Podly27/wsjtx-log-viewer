@@ -23,6 +23,7 @@ def detailed_map_class(base):
     class DetailedMap(base):
         def __init__(self):
             super().__init__()
+            self.qrz_positions={};self.use_qrz_positions=True
             self.level = 2
             self.center = world_point(0, 20, 1024)
             self.network = QNetworkAccessManager(self)
@@ -108,6 +109,10 @@ def detailed_map_class(base):
             else:
                 self.retry[key]=time.monotonic()+60; self.tile_error=True
             reply.deleteLater(); self.update()
+        def station_location(self,record):
+            call=value(record,'CALL').strip().upper()
+            position=self.qrz_positions.get(call) if self.use_qrz_positions else None
+            return (position['lon'],position['lat']) if position else grid_location(value(record,'GRIDSQUARE'))
         def paintEvent(self,event):
             if not hasattr(self,'center'): return
             p=QPainter(self); p.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -135,8 +140,12 @@ def detailed_map_class(base):
             p.setPen(QPen(QColor('#ffffff'),1.5));p.setBrush(QColor('#b11932'))
             groups={}
             for r in self.points:
-                loc=grid_location(value(r,'GRIDSQUARE'))
-                if loc:groups.setdefault(loc,[]).append(value(r,'CALL')+' · '+value(r,'GRIDSQUARE'))
+                loc=self.station_location(r)
+                if loc:
+                    profile=self.qrz_positions.get(value(r,'CALL').strip().upper()) if self.use_qrz_positions else None
+                    source=('QRZ profile · '+str(profile.get('source','QRZ'))+' · '+profile.get('updated','')[:10]) if profile else ('Grid centre · '+value(r,'GRIDSQUARE'))
+                    groups.setdefault(loc,[]).append(value(r,'CALL')+' · '+source)
+                    groups[loc][-1]+=f' · {loc[1]:.5f}, {loc[0]:.5f}'
             for loc,calls in groups.items():
                 point=self.project(*loc);p.drawEllipse(point,5,5);self.hit.append((point,'\n'.join(calls[:20])))
             if self.tile_error and self.source.currentText()=='OpenStreetMap':

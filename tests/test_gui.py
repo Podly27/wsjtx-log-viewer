@@ -6,6 +6,7 @@ import unittest
 _cache = tempfile.TemporaryDirectory()
 os.environ['WSJTX_VIEWER_CACHE_DIR'] = _cache.name
 os.environ['WSJTX_VIEWER_DRAFT_DIR'] = os.path.join(_cache.name,'drafts')
+os.environ['WSJTX_VIEWER_QRZ_DIR'] = os.path.join(_cache.name,'qrz')
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app import QApplication, Window, Map

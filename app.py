@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, 
 from themes import apply_theme, COLORS
 from detailmap import detailed_map_class
 from editor import QsoEditor
+from qrz import QrzClient,QrzDialog
 from drafts import DraftStore
 from editing import logger_running
 from core import parse_adi
@@ -213,6 +214,7 @@ class Window(QMainWindow):
         self.periods.buttonClicked.connect(self.refresh)
         layout.addLayout(filters)
         filters = QHBoxLayout(); filters.addWidget(QLabel('Band')); self.band = QComboBox(); self.band.addItem('All bands'); self.band.currentTextChanged.connect(self.refresh); filters.addWidget(self.band); filters.addStretch()
+        self.qrz_button=QPushButton('QRZ.com…');self.qrz_button.clicked.connect(self.configure_qrz);filters.addWidget(self.qrz_button)
         self.map_toggle = QCheckBox('Show station map'); self.map_toggle.setChecked(self.settings.value('map', True, type=bool)); self.map_toggle.toggled.connect(self.toggle_map); filters.addWidget(self.map_toggle); layout.addLayout(filters)
         self.summary = QLabel(); layout.addWidget(self.summary)
         split = QSplitter(Qt.Orientation.Vertical); layout.addWidget(split, 1)
@@ -220,6 +222,9 @@ class Window(QMainWindow):
         self.table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.table.customContextMenuRequested.connect(self.qso_menu)
         self.map = detailed_map_class(Map)(); split.addWidget(self.map); split.setSizes([420, 260]); self.map.setVisible(self.map_toggle.isChecked())
+        qrz_directory=os.environ.get('WSJTX_VIEWER_QRZ_DIR',str(Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppLocalDataLocation))/'qrz'))
+        self.qrz=QrzClient(Path(qrz_directory)/'positions.json',self);self.qrz.changed.connect(self.refresh_qrz)
+        self.refresh_qrz()
         self.status = QLabel('Live monitoring · checks every second · all dates in UTC')
         self.status.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self.path_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
@@ -238,6 +243,19 @@ class Window(QMainWindow):
             candidates = [Path.home()/'.local/share/WSJT-X/wsjtx_log.adi', Path.home()/'Library/Application Support/WSJT-X/wsjtx_log.adi', Path.home()/'AppData/Local/WSJT-X/wsjtx_log.adi']
             path = next((str(p) for p in candidates if p.exists()), '')
         if path: self.watch(path)
+    def configure_qrz(self):
+        def calls(selected):
+            if selected:
+                rows=[self.model.records[index.row()] for index in self.table.selectionModel().selectedRows()]
+            else:rows=self.model.records
+            return [value(r,'CALL').upper().strip() for r in rows if value(r,'CALL')]
+        dialog=QrzDialog(self,self.qrz,self.settings,calls)
+        dialog.exec();dialog.deleteLater()
+    def refresh_qrz(self):
+        self.map.qrz_positions=self.qrz.positions
+        self.map.use_qrz_positions=self.settings.value('qrz/enabled',True,type=bool)
+        self.map.update()
+        if hasattr(self,'summary'):self.refresh()
     def qso_menu(self, position):
         index=self.table.indexAt(position)
         if not index.isValid() or not self.reader:return
@@ -295,6 +313,7 @@ class Window(QMainWindow):
             keep=box.addButton('Keep temporary changes',QMessageBox.ButtonRole.ActionRole)
             cancel=box.addButton(QMessageBox.StandardButton.Cancel);box.setDefaultButton(keep);box.exec()
             if box.clickedButton()==cancel or (box.clickedButton()==save and not self.offer_save()):event.ignore();return
+        if self.qrz.busy:self.qrz.cancel()
         event.accept()
     def change_theme(self, mode):
         self.settings.setValue('theme', mode)
@@ -346,7 +365,7 @@ class Window(QMainWindow):
         self.band.blockSignals(True);self.band.clear();self.band.addItems(['All bands']+bands);self.band.setCurrentText(selected_band);self.band.blockSignals(False)
         self.visible = filtered(corrected, period, selected_band)
         self.model.replace(self.visible,self.changed_cells); self.map.points = self.visible; self.map.update()
-        mapped = sum(grid_location(value(r, 'GRIDSQUARE')) is not None for r in self.visible)
+        mapped = sum(self.map.station_location(r) is not None for r in self.visible)
         self.summary.setText(f'{len(self.visible):,} / {len(self.records):,} QSOs  ·  {len({value(r, "CALL").upper() for r in self.visible}):,} stations  ·  {mapped:,} QSOs with map location')
         pending=len(self.drafts.entries) if self.drafts else 0
         conflicts=len(self.drafts.conflicts) if self.drafts else 0
