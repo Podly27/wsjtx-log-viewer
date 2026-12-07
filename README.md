@@ -21,7 +21,8 @@ English desktop viewer for Windows, Linux and macOS. Reads your **live `wsjtx_lo
 - An optional Maidenhead grid overlay reveals labelled four-character squares when zoomed in (up to 64×). Station markers remain uncluttered; hover for callsign and locator.
 - Detailed OpenStreetMap tiles with local HTTP cache, zoom to street level, and an Offline Natural Earth fallback. Online tiles require internet.
 - Proportional world map with mouse-wheel zoom, +/− buttons, drag-to-pan and Reset, plus an on/off switch and callsign tooltips. Positions use Maidenhead grid centres; QSOs without valid grids remain in the table.
-- Right-click a table row → **Edit QSO…** to edit callsign, date/time, band, frequency, mode, reports, grid and name. Save temporary changes while WSJT-X is running. Corrected cells turn pale yellow; filters, map and ADI export use the corrections immediately. When WSJT-X closes, the viewer asks whether to overwrite the original with a backup. Choose No to keep the temporary edits. Drafts survive viewer restarts and incoming QSOs; conflicts pause export and overwrite until resolved or discarded. You can also use Save to original… manually.
+- Right-click QSO editing with temporary corrections, pale yellow cells and confirmation before overwriting the original log.
+- QRZ.com XML lookups for cached station profile coordinates, configured from **QRZ.com…**.
 - Export the current filtered/sorted snapshot as ADI, preserving all original fields and type indicators, including unknown application fields.
 - Remembers the log path and map preference. Detects appends, truncations and file replacements. If the file temporarily disappears or cannot be read, keeps the last successful snapshot and retries.
 
@@ -47,9 +48,26 @@ WSJT-X instances/custom configurations can use other directories; select the act
 
 Dates are UTC. Last 7 days includes today and six preceding dates. Last month/year are rolling calendar windows including both endpoints (month-end clamped). All includes undated records; date filters exclude them and future dates. Bands come from the log's BAND field.
 
+## Editing QSOs
+
+1. Right-click a QSO and choose **Edit QSO…**.
+2. Edit the callsign, UTC date/time, band, frequency, mode, reports, locator or name.
+3. Click **Save temporary changes**. The original log remains unchanged; corrected cells turn pale yellow.
+
+Filters, the map and **Export filtered ADI…** use the corrected data immediately. Temporary edits survive restarts and new QSOs arriving from WSJT-X.
+
+When WSJT-X closes, the viewer asks whether to save the corrections and overwrite the original log. **Yes** creates a timestamped backup beside the log before saving. **No** keeps the temporary edits for later and for export. Use **Save to original…** to retry, or **Discard edits…** to remove the pending corrections. Saving to the original requires WSJT-X to be closed.
+
+If an edited source QSO changes or disappears, the viewer retains the temporary correction and reports a conflict. Export and overwrite are paused until the conflict is resolved or the temporary edits are discarded.
+
 ## QRZ.com locations
 
-Click **QRZ.com…** to configure your QRZ username and password, test the login, and download profile coordinates for filtered or selected stations. Full coordinates require appropriate QRZ XML subscription access. Password and session key stay in memory and are never saved to settings or the position cache.
+1. Click **QRZ.com…** and enter your QRZ username and password.
+2. Click **Test login**. Full coordinates require appropriate QRZ XML subscription access.
+3. Choose **Filtered stations** or **Selected stations**. For the latter, select the QSO rows in the table first.
+4. Click **Download positions**. Duplicate callsigns are queried once and cached positions are skipped unless **Refresh locations already downloaded** is checked.
+
+Use **Stop** to cancel a download while keeping the positions already received. **Use QRZ coordinates on the map** switches between QRZ locations and the original grid-based positions. Password and session key stay in memory and are never saved to settings or the position cache; re-enter the password after restarting the app.
 
 Downloaded coordinates are cached locally and can be refreshed or disabled. The map prefers QRZ coordinates when enabled, falling back to Maidenhead grid centres. Hover a station to see the source and download date. QRZ profile coordinates can differ from a portable or historical QSO location; country-centre responses are ignored. QSO records and ADI exports are not modified by QRZ lookups. [QRZ XML API documentation](https://www.qrz.com/docs/xml/current_spec.html).
 
@@ -64,6 +82,8 @@ python build.py
 Builds must run on their target OS. Output is `dist/WSJTX-Log-Viewer/` (Windows/Linux) or `dist/WSJTX-Log-Viewer.app` (macOS). Distribute the complete directory, not the inner executable alone. Linux needs a graphical desktop and Qt system libraries. macOS and Windows builds are unsigned; release signing/notarization is not configured.
 
 ## GitHub downloads
+
+The published **v0.1.0** packages do not yet include the development features OpenStreetMap, QSO editing or QRZ.com lookups described above.
 
 Download portable apps from [GitHub Releases](https://github.com/Podly27/wsjtx-log-viewer/releases/latest): Windows x64, Linux x64, macOS Intel and Apple Silicon. Release archives appear after all platform builds and tests succeed.
 
