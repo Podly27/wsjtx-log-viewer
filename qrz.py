@@ -1,4 +1,4 @@
-"""QRZ XML lookup over HTTPS. Credentials/session keys are never written to disk."""
+"""QRZ XML lookup over HTTPS. The profile cache contains no credentials or session keys."""
 import json
 import math
 import re
@@ -9,7 +9,7 @@ from pathlib import Path
 from PySide6.QtCore import QObject, Signal, QTimer, Qt, QUrl, QUrlQuery, QByteArray
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkRequest, QNetworkReply
 from PySide6.QtWidgets import (QDialog,QVBoxLayout,QFormLayout,QLineEdit,QLabel,QPushButton,
-    QHBoxLayout,QComboBox,QCheckBox,QDialogButtonBox)
+    QHBoxLayout,QComboBox,QCheckBox,QDialogButtonBox,QMessageBox)
 from drafts import atomic_write
 from qrz_data import profile_from_response, PROFILE_SCHEMA
 
@@ -155,8 +155,8 @@ class QrzClient(QObject):
 
 
 class QrzDialog(QDialog):
-    def __init__(self,parent,client,settings,calls,enrichment=None):
-        super().__init__(parent);self.client=client;self.settings=settings;self.calls=calls
+    def __init__(self,parent,client,settings,calls,enrichment=None,preferences=None):
+        super().__init__(parent);self.client=client;self.settings=settings;self.calls=calls;self.preferences=preferences
         self.setWindowTitle('QRZ.com · configuration and station details');self.resize(600,460)
         layout=QVBoxLayout(self);form=QFormLayout()
         self.username=QLineEdit(client.username or settings.value('qrz/username',''))
@@ -164,37 +164,59 @@ class QrzDialog(QDialog):
         form.addRow('QRZ username',self.username);form.addRow('Password',self.password)
         self.scope=QComboBox();self.scope.addItems(['Filtered stations','Selected stations'])
         form.addRow('Download details for',self.scope);layout.addLayout(form)
+        self.remember_login=QCheckBox('Save XML login securely in the system credential store')
+        self.remember_login.setChecked(preferences.remember if preferences else False)
+        self.remember_login.setEnabled(preferences is not None);layout.addWidget(self.remember_login)
+        self.remember_login.toggled.connect(self.remember_changed)
         self.enabled=QCheckBox('Use QRZ names and locators in the viewer');self.enabled.setChecked(settings.value('qrz/enabled',True,type=bool));layout.addWidget(self.enabled)
         self.after_upload=QCheckBox('Refresh names and locators automatically after QSO upload')
         self.after_upload.setChecked(settings.value('qrz/refresh_after_upload',True,type=bool));layout.addWidget(self.after_upload)
         self.after_upload.toggled.connect(self.save_preferences)
         self.refresh=QCheckBox('Refresh station details already downloaded');layout.addWidget(self.refresh)
-        note=QLabel('Download station names and 6/8-character locators for the table and map. Missing QSO locators use QRZ data; a different QSO locator takes priority. ADI exports use 4-character locators. QRZ XML access is required. Automatic refresh runs after confirmed uploads and duplicates, using this XML login. The Logbook API key is separate. Password is kept only until this app closes.');note.setWordWrap(True);layout.addWidget(note)
+        note=QLabel('Download station names and 6/8-character locators for the table and map. Missing QSO locators use QRZ data; a different QSO locator takes priority. ADI exports use 4-character locators. QRZ XML access is required. Automatic refresh runs after confirmed uploads and duplicates, using this XML login. The Logbook API key is separate. Enable secure login storage to restore XML access after restart. Disabling it removes the saved XML login; the Logbook API key is managed separately.');note.setWordWrap(True);layout.addWidget(note)
         row=QHBoxLayout();self.test=QPushButton('Test login');self.download=QPushButton('Download station details');self.stop=QPushButton('Stop')
         for button in (self.test,self.download,self.stop):row.addWidget(button)
         layout.addLayout(row)
-        self.label=QLabel(client.cache_error or (enrichment.message if enrichment else '') or f'{len(client.positions)} QRZ station profiles cached.');self.label.setTextFormat(Qt.TextFormat.PlainText);self.label.setWordWrap(True);layout.addWidget(self.label)
-        close=QDialogButtonBox(QDialogButtonBox.StandardButton.Close);close.rejected.connect(self.accept);layout.addWidget(close)
+        self.label=QLabel(client.cache_error or (preferences.message if preferences else '') or (enrichment.message if enrichment else '') or f'{len(client.positions)} QRZ station profiles cached.');self.label.setTextFormat(Qt.TextFormat.PlainText);self.label.setWordWrap(True);layout.addWidget(self.label)
+        close=QDialogButtonBox(QDialogButtonBox.StandardButton.Close|QDialogButtonBox.StandardButton.Cancel)
+        close.button(QDialogButtonBox.StandardButton.Close).clicked.connect(self.accept)
+        close.button(QDialogButtonBox.StandardButton.Cancel).clicked.connect(self.reject);layout.addWidget(close)
         self.test.clicked.connect(self.test_login);self.download.clicked.connect(self.download_positions);self.stop.clicked.connect(client.cancel)
         self.enabled.toggled.connect(self.save_preferences)
+        if preferences:preferences.notice.connect(self.label.setText)
         if enrichment:enrichment.notice.connect(self.label.setText)
         client.status.connect(self.label.setText);client.busy_changed.connect(self.set_busy);self.set_busy(client.busy)
+    def remember_changed(self,enabled):
+        if not self.preferences:return
+        try:self.preferences.set_remember(enabled)
+        except RuntimeError as error:
+            self.remember_login.blockSignals(True);self.remember_login.setChecked(self.preferences.remember);self.remember_login.blockSignals(False)
+            self.label.setText(str(error));QMessageBox.warning(self,'XML login not saved',str(error))
     def save_preferences(self):
-        self.settings.setValue('qrz/username',self.username.text().strip());self.settings.setValue('qrz/enabled',self.enabled.isChecked())
+        if not self.preferences:self.settings.setValue('qrz/username',self.username.text().strip())
+        self.settings.setValue('qrz/enabled',self.enabled.isChecked())
         was_enabled=self.settings.value('qrz/refresh_after_upload',True,type=bool)
         self.settings.setValue('qrz/refresh_after_upload',self.after_upload.isChecked())
         self.client.changed.emit()
         if was_enabled!=self.after_upload.isChecked():self.client.preferences_changed.emit()
     def configure(self):
-        self.save_preferences();self.client.credentials(self.username.text().strip(),self.password.text())
-    def test_login(self):self.configure();self.client.test_login()
+        self.save_preferences()
+        try:
+            if self.preferences:self.preferences.configure(self.username.text(),self.password.text())
+            else:self.client.credentials(self.username.text().strip(),self.password.text())
+        except RuntimeError as error:
+            self.label.setText(str(error));QMessageBox.warning(self,'XML login not saved',str(error));return False
+        return True
+    def test_login(self):
+        if self.configure():self.client.test_login()
     def download_positions(self):
-        self.configure();calls=self.calls(self.scope.currentIndex()==1)
+        if not self.configure():return
+        calls=self.calls(self.scope.currentIndex()==1)
         if not calls:self.label.setText('No stations in this selection.');return
         self.client.start(calls,self.refresh.isChecked())
     def set_busy(self,busy):
-        for widget in (self.test,self.download,self.username,self.password,self.scope,self.refresh):widget.setEnabled(not busy)
+        for widget in (self.test,self.download,self.username,self.password,self.scope,self.refresh,self.remember_login):widget.setEnabled(not busy)
+        self.remember_login.setEnabled(not busy and self.preferences is not None)
         self.stop.setEnabled(busy)
     def done(self,result):
-        self.configure()
-        super().done(result)
+        if result==QDialog.DialogCode.Rejected or self.configure():super().done(result)

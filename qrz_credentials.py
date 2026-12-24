@@ -32,3 +32,37 @@ class CredentialStore:
             backend=self.backend()
             if backend.get_password(SERVICE,ACCOUNT) is not None:backend.delete_password(SERVICE,ACCOUNT)
         except Exception:raise RuntimeError('The saved API key could not be removed from the system credential store.') from None
+
+
+class XmlCredentialStore(CredentialStore):
+    """Keep the XML username and password together, separate from the API key."""
+    service = 'WSJTX-Log-Viewer/QRZ XML'
+    account = 'active-login'
+
+    def load(self):
+        import json
+        try:
+            raw = self.backend().get_password(self.service, self.account)
+            if not raw: return None
+            login = json.loads(raw)
+            if not isinstance(login, dict) or not all(isinstance(login.get(k), str) and login[k] for k in ('username', 'password')):
+                raise ValueError('Invalid saved login')
+            return login['username'], login['password']
+        except Exception:
+            raise RuntimeError('The saved XML login could not be read. Unlock the system credential store, then reopen QRZ.com settings.') from None
+
+    def save(self, username, password):
+        import json
+        if not username or not password: raise ValueError('Enter both the XML username and password.')
+        try:
+            self.backend().set_password(self.service, self.account, json.dumps({'username':username, 'password':password}))
+        except Exception:
+            raise RuntimeError('The system credential store could not save the XML login. No plaintext fallback was used.') from None
+
+    def delete(self):
+        try:
+            backend = self.backend()
+            if backend.get_password(self.service, self.account) is not None:
+                backend.delete_password(self.service, self.account)
+        except Exception:
+            raise RuntimeError('The saved XML login could not be removed from the system credential store.') from None

@@ -24,7 +24,7 @@ English desktop viewer for Windows, Linux and macOS. Reads your **live `wsjtx_lo
 - Band-coloured map markers with a legend; overlapping bands share a segmented marker.
 - Case-insensitive partial callsign search, combined with date and band filters for the table, map and filtered ADI export.
 - Right-click QSO editing with temporary corrections, pale yellow cells and confirmation before overwriting the original log.
-- QRZ.com XML lookups for cached station names, 6/8-character locators and profile coordinates, configured from **QRZ.com…**.
+- QRZ.com XML lookups for cached station names, 6/8-character locators and profile coordinates, configured from **QRZ.com…**, with optional secure XML login storage and automatic restoration after restart.
 - Manual or opt-in automatic QRZ Logbook uploads, with persistent per-QSO upload status in the **QRZ** column.
 - Export the current filtered/sorted snapshot as ADI, preserving original fields and type indicators, including unknown application fields; fills missing names/locators from QRZ when enabled and exports locators at 4 characters.
 - Remembers the log path and map preference. Detects appends, truncations and file replacements. If the file temporarily disappears or cannot be read, keeps the last successful snapshot and retries.
@@ -70,17 +70,25 @@ If an edited source QSO changes or disappears, the viewer retains the temporary 
 3. Choose **Filtered stations** or **Selected stations**. For the latter, select the QSO rows in the table first.
 4. Click **Download station details** to fetch names, locators and coordinates. Duplicate callsigns are queried once; downloaded profiles are skipped unless **Refresh station details already downloaded** is checked. Older coordinate-only caches are refreshed automatically on the next download.
 
-Use **Stop** to cancel a download while keeping the details already received. **Use QRZ names and locators in the viewer** controls the QRZ enrichment in the table, map and filtered ADI export. Password and session key stay in memory and are never saved to settings or the position cache; re-enter the password after restarting the app.
+Use **Stop** to cancel a download while keeping the details already received. **Use QRZ names and locators in the viewer** controls the QRZ enrichment in the table, map and filtered ADI export. With **Save XML login securely in the system credential store** enabled, the XML username and password are restored after restart. Session keys remain memory-only.
 
 Downloaded names, locators and coordinates are cached locally. Existing QSO names take priority; missing names use the QRZ profile name. The table and map use a 6- or 8-character locator when available. An 8-character cell can be calculated from user-supplied QRZ coordinates; a locator-only response retains its supplied precision. Postal-code, state and country-centre locations are excluded. A valid QSO locator takes priority if QRZ points to a different cell; compatible finer QRZ details refine it. QSOs without a locator can use the QRZ profile location. Hover a station to see its name, location source and download date.
 
 **ADI export always uses 4-character GRIDSQUARE values**, including when the QSO or QRZ has a longer locator. Missing names and locators are filled from cached QRZ details when enabled. Other fields and type indicators are retained. The watched WSJT-X log, temporary corrections and QRZ upload receipts are unchanged by profile downloads. [QRZ XML API documentation](https://docs.qrz.com/development/xml-spec/).
 
+### Secure XML login storage
+
+In **QRZ.com…**, enter the XML username and password and leave **Save XML login securely in the system credential store** enabled. Click **Test login** to verify XML access, then **Close**. Close also saves the entered login if no lookup is requested. Cancel discards unsaved changes to the login fields.
+
+The username and password are stored together in macOS Keychain, Windows Credential Manager or Linux Secret Service, separately from the Logbook API key. Both are restored when the viewer starts, so automatic name/locator lookups and pending refreshes resume without another password entry. The old username preference is removed after secure storage succeeds. Session keys are never persisted.
+
+Uncheck the storage option to remove the saved XML login. The current in-memory login remains usable until the app closes. If the credential store is locked or unavailable, the app reports the problem and uses no plaintext fallback. Unlock it and reopen **QRZ.com…** to retry restoration. Alternatively, leave storage disabled and enter a login for the current session.
+
 ### Automatic profile refresh after upload
 
 **Refresh names and locators automatically after QSO upload** in **QRZ.com…** is enabled by default. After a confirmed manual or automatic Logbook upload (including a reported duplicate), the station is queued for a fresh XML lookup, even if its profile is already cached. Repeated callsigns are combined. Existing manual lookups finish first. The table, map and filtered ADI export receive the downloaded name and locator; the original WSJT-X log and the confirmed upload checkmark stay unchanged.
 
-Enter your **QRZ XML username and password** in **QRZ.com…**. The Logbook API key cannot perform XML profile lookups. The XML password remains session-only and must be entered again after restarting. Until then, the button shows the number of pending profile refreshes. The pending queue survives restart and resumes when XML credentials are entered. Disabling automatic refresh retains the queue for later. Lookup failures pause profile refreshes without retrying the QSO upload; a new confirmed upload, changed XML credentials, or toggling the refresh option off/on retries the pending lookups. You can also download the station details manually. **Stop** pauses profile refreshes.
+Enter your **QRZ XML username and password** in **QRZ.com…**. The Logbook API key cannot perform XML profile lookups. Keep **Save XML login securely in the system credential store** enabled to restore the login after restart without re-entering the password. The pending queue survives restart and resumes automatically after the saved XML login is restored. If no login can be restored, the button shows the pending refresh count; open **QRZ.com…** to unlock or enter the login. Disabling automatic refresh retains the queue for later. Lookup failures pause profile refreshes without retrying the QSO upload; a new confirmed upload, changed XML credentials, or toggling the refresh option off/on retries the pending lookups. You can also download the station details manually. **Stop** pauses profile refreshes.
 
 Names and 6/8-character locators are used when available; the QSO location still takes priority over an incompatible profile location. ADI exports retain the four-character locator rule.
 
@@ -106,7 +114,7 @@ Automatic sending pauses after rejected or uncertain requests, conflicting tempo
 
 The Logbook API key is stored in **macOS Keychain**, **Windows Credential Manager**, or the desktop **Secret Service** on Linux. It is not written to ordinary settings, log files or upload checkpoints. The operating system may ask you to unlock or grant access to its credential store. On Linux, an available Secret Service provider is required for remembering the key; there is no plaintext fallback.
 
-To remove the saved key, turn off automatic uploading and uncheck **Save API key securely in the system credential store**. The app removes the stored credential and disables automatic restart. You can still use the key in memory for the current session. XML lookup passwords remain session-only and are separate from the Logbook API key.
+To remove the saved key, turn off automatic uploading and uncheck **Save API key securely in the system credential store**. The app removes the stored credential and disables automatic restart. You can still use the key in memory for the current session. XML logins use a separate system credential-store entry and are controlled by **Save XML login securely in the system credential store** in **QRZ.com…**. Removing either credential does not remove the other.
 
 [QRZ Logbook API guide](https://www.qrz.com/docs/logbook/QRZLogbookAPI.html) · [XML Logbook Data subscription](https://shop.qrz.com/products/xml-logbook-data-subscription-1-year)
 
@@ -122,7 +130,7 @@ Builds must run on their target OS. Output is `dist/WSJTX-Log-Viewer/` (Windows/
 
 ## GitHub downloads
 
-**v0.2.4** includes OpenStreetMap, QSO editing, QRZ.com lookups, manual and automatic uploads, secure API key storage and automatic upload restoration. See the [release notes](docs/releases/v0.2.4.md).
+**v0.2.5** includes OpenStreetMap, QSO editing, QRZ.com lookups, manual and automatic uploads, secure API key storage and automatic upload restoration. See the [release notes](docs/releases/v0.2.5.md).
 
 Download portable apps from [GitHub Releases](https://github.com/Podly27/wsjtx-log-viewer/releases/latest): Windows x64, Linux x64, macOS Intel and Apple Silicon. Release archives appear after all platform builds and tests succeed.
 

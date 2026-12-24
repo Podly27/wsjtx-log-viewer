@@ -18,6 +18,7 @@ from qrz_upload import QrzUploader,QrzUploadDialog
 from qrz_auto import UploadLedger,AutoUpload
 from qrz_resume import UploadPreferences
 from qrz_enrichment import UploadEnrichment
+from qrz_xml_preferences import XmlPreferences
 from qrz_data import station_details, export_records
 from drafts import DraftStore
 from editing import logger_running
@@ -270,6 +271,8 @@ class Window(QMainWindow):
         self._close_after_upload=False;self.qrz_uploader.finished.connect(self.finish_upload_before_close)
         self.table.horizontalHeader().setSectionResizeMode(len(COLUMNS)-1,QHeaderView.ResizeMode.ResizeToContents)
         self.qrz=QrzClient(Path(qrz_directory)/'positions.json',self);self.qrz.changed.connect(self.refresh_qrz)
+        self.xml_preferences=XmlPreferences(self.qrz,self.settings,parent=self)
+        self.xml_preferences.notice.connect(self.show_lookup_status)
         self.enrichment=UploadEnrichment(self.qrz,self.qrz_uploader,self.settings,self)
         self.enrichment.notice.connect(self.show_lookup_status)
         self.refresh_qrz()
@@ -292,17 +295,19 @@ class Window(QMainWindow):
             path = next((str(p) for p in candidates if p.exists()), '')
         if path: self.watch(path)
         QTimer.singleShot(0,self.upload_preferences.startup)
+        QTimer.singleShot(0,self.xml_preferences.startup)
         self.updates = Updates(self, self.settings)
         update_action = self.menuBar().addMenu('Help').addAction('Check for updates…')
         update_action.triggered.connect(lambda: self.updates.check(manual=True))
         self.setWindowTitle(f'WSJT-X Log Viewer {VERSION}')
     def configure_qrz(self):
+        self.xml_preferences.startup()
         def calls(selected):
             if selected:
                 rows=[self.model.records[index.row()] for index in self.table.selectionModel().selectedRows()]
             else:rows=self.model.records
             return [value(r,'CALL').upper().strip() for r in rows if value(r,'CALL')]
-        dialog=QrzDialog(self,self.qrz,self.settings,calls,self.enrichment)
+        dialog=QrzDialog(self,self.qrz,self.settings,calls,self.enrichment,self.xml_preferences)
         dialog.exec();dialog.deleteLater()
     def upload_qrz(self):
         def rows(selected):
