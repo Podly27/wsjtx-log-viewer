@@ -110,7 +110,7 @@ Builds must run on their target OS. Output is `dist/WSJTX-Log-Viewer/` (Windows/
 
 ## GitHub downloads
 
-**v0.2.0** includes OpenStreetMap, QSO editing, QRZ.com lookups, manual and automatic uploads, secure API key storage and automatic upload restoration. See the [release notes](docs/releases/v0.2.0.md).
+**v0.2.1** includes OpenStreetMap, QSO editing, QRZ.com lookups, manual and automatic uploads, secure API key storage and automatic upload restoration. See the [release notes](docs/releases/v0.2.1.md).
 
 Download portable apps from [GitHub Releases](https://github.com/Podly27/wsjtx-log-viewer/releases/latest): Windows x64, Linux x64, macOS Intel and Apple Silicon. Release archives appear after all platform builds and tests succeed.
 
@@ -129,3 +129,7 @@ Map data: Natural Earth 1:110m land, public domain, from https://github.com/nvke
 If you enjoy WSJT-X Log Viewer, you can [buy me a coffee](https://www.buymeacoffee.com/ok2ikt). Completely optional — thanks for your support!
 
 <a href="https://www.buymeacoffee.com/ok2ikt"><img src="docs/images/buy-me-a-coffee.png" alt="Buy me a coffee QR code" width="110"></a>
+
+### Application updates
+
+The packaged app checks GitHub at startup and every six hours. Use **Help → Check for updates…** to check manually. A newer stable release offers download, SHA-256 verification, installation and restart for your platform. Installation requires write access to the application folder. The previous version is retained in a `.wsjtx-update-*` folder beside the app. Logs, temporary edits, QRZ receipts and settings stay in their existing locations. Active QRZ requests must finish before installation. Source installations link to the release downloads.

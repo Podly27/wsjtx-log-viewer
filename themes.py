@@ -1,4 +1,5 @@
 """Complete palettes: never mix system text colours with custom backgrounds."""
+from pathlib import Path
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QPalette
 
@@ -18,7 +19,8 @@ def effective_theme(mode, scheme):
 
 def apply_theme(app, mode):
     name = effective_theme(mode, app.styleHints().colorScheme())
-    c = COLORS[name]
+    c = dict(COLORS[name])
+    c['check_icon'] = (Path(__file__).parent / 'assets/check.svg').resolve().as_posix()
     palette = QPalette()
     roles = {
         'Window': c['window'], 'WindowText': c['text'], 'Base': c['base'],
@@ -56,7 +58,15 @@ def apply_theme(app, mode):
         QHeaderView, QHeaderView::section { color: %(text)s; background: %(header)s; }
         QHeaderView::section { padding: 9px 5px; border: 0; font-weight: 600; }
         QTableCornerButton::section { background: %(header)s; border: 0; }
-        QCheckBox::indicator { width: 16px; height: 16px; }
+        QCheckBox { spacing: 9px; padding: 4px; }
+        QCheckBox::indicator { width: 20px; height: 20px;
+            border: 2px solid %(muted)s; border-radius: 4px; background: %(base)s; }
+        QCheckBox::indicator:hover { border-color: %(accent)s; background: %(hover)s; }
+        QCheckBox::indicator:checked { background: %(accent)s; border-color: %(accent)s;
+            image: url("%(check_icon)s"); }
+        QCheckBox::indicator:disabled { border-color: %(border)s; background: %(disabled_bg)s; }
+        QCheckBox:focus { outline: 1px solid %(accent)s; }
+
         QToolTip { color: %(text)s; background: %(base)s; border: 1px solid %(border)s; padding: 6px; }
         QSplitter::handle { background: %(border)s; height: 5px; }
     ''' % c)

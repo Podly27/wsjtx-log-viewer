@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, 
     QLabel, QPushButton, QComboBox, QCheckBox, QFileDialog, QMessageBox, QTableView,
     QHeaderView, QSplitter, QButtonGroup, QToolTip, QSizePolicy, QSizeGrip, QMenu, QDialog)
 from themes import apply_theme, COLORS
+from updates import Updates, VERSION
 from detailmap import detailed_map_class
 from editor import QsoEditor
 from qrz import QrzClient,QrzDialog
@@ -272,6 +273,10 @@ class Window(QMainWindow):
             path = next((str(p) for p in candidates if p.exists()), '')
         if path: self.watch(path)
         QTimer.singleShot(0,self.upload_preferences.startup)
+        self.updates = Updates(self, self.settings)
+        update_action = self.menuBar().addMenu('Help').addAction('Check for updates…')
+        update_action.triggered.connect(lambda: self.updates.check(manual=True))
+        self.setWindowTitle(f'WSJT-X Log Viewer {VERSION}')
     def configure_qrz(self):
         def calls(selected):
             if selected:

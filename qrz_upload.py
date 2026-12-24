@@ -261,6 +261,7 @@ class QrzUploadDialog(QDialog):
         self.include_existing.setEnabled(not busy and not enabled)
         self.remember_key.setEnabled(self.preferences is not None and not busy and not enabled)
         self.auto_toggle.setEnabled(self.automatic is not None and (enabled or not busy))
+        self.auto_toggle.setText('Automatically upload new QSOs — ' + ('ON' if enabled else 'OFF'))
     def done(self,result):
         if self.client.busy and not (self.automatic and self.automatic.enabled):
             self.client.stop_after_current();self.status.setText('Wait for the current request to finish, then close this window.');return
