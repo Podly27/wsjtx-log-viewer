@@ -13,6 +13,7 @@ from themes import apply_theme, COLORS
 from detailmap import detailed_map_class
 from editor import QsoEditor
 from qrz import QrzClient,QrzDialog
+from qrz_upload import QrzUploader,QrzUploadDialog
 from drafts import DraftStore
 from editing import logger_running
 from core import parse_adi
@@ -215,6 +216,7 @@ class Window(QMainWindow):
         layout.addLayout(filters)
         filters = QHBoxLayout(); filters.addWidget(QLabel('Band')); self.band = QComboBox(); self.band.addItem('All bands'); self.band.currentTextChanged.connect(self.refresh); filters.addWidget(self.band); filters.addStretch()
         self.qrz_button=QPushButton('QRZ.com…');self.qrz_button.clicked.connect(self.configure_qrz);filters.addWidget(self.qrz_button)
+        self.upload_qrz_button=QPushButton('Upload to QRZ…');self.upload_qrz_button.clicked.connect(self.upload_qrz);filters.addWidget(self.upload_qrz_button)
         self.map_toggle = QCheckBox('Show station map'); self.map_toggle.setChecked(self.settings.value('map', True, type=bool)); self.map_toggle.toggled.connect(self.toggle_map); filters.addWidget(self.map_toggle); layout.addLayout(filters)
         self.summary = QLabel(); layout.addWidget(self.summary)
         split = QSplitter(Qt.Orientation.Vertical); layout.addWidget(split, 1)
@@ -223,6 +225,7 @@ class Window(QMainWindow):
         self.table.customContextMenuRequested.connect(self.qso_menu)
         self.map = detailed_map_class(Map)(); split.addWidget(self.map); split.setSizes([420, 260]); self.map.setVisible(self.map_toggle.isChecked())
         qrz_directory=os.environ.get('WSJTX_VIEWER_QRZ_DIR',str(Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppLocalDataLocation))/'qrz'))
+        self.qrz_uploader=QrzUploader(self)
         self.qrz=QrzClient(Path(qrz_directory)/'positions.json',self);self.qrz.changed.connect(self.refresh_qrz)
         self.refresh_qrz()
         self.status = QLabel('Live monitoring · checks every second · all dates in UTC')
@@ -250,6 +253,16 @@ class Window(QMainWindow):
             else:rows=self.model.records
             return [value(r,'CALL').upper().strip() for r in rows if value(r,'CALL')]
         dialog=QrzDialog(self,self.qrz,self.settings,calls)
+        dialog.exec();dialog.deleteLater()
+    def upload_qrz(self):
+        def rows(selected):
+            if self.drafts and self.drafts.conflicts:
+                raise ValueError('Resolve the temporary-edit conflicts before uploading.')
+            if selected:
+                records=[self.model.records[index.row()] for index in self.table.selectionModel().selectedRows()]
+            else:records=self.model.records
+            return [dict(record) for record in records]
+        dialog=QrzUploadDialog(self,self.qrz_uploader,self.settings,rows)
         dialog.exec();dialog.deleteLater()
     def refresh_qrz(self):
         self.map.qrz_positions=self.qrz.positions
@@ -307,6 +320,10 @@ class Window(QMainWindow):
             try:self.drafts.discard(); self.refresh()
             except OSError as e:QMessageBox.warning(self,'Cannot discard edits',str(e))
     def closeEvent(self,event):
+        if self.qrz_uploader.busy:
+            self.qrz_uploader.stop_after_current()
+            QMessageBox.information(self,'QRZ request in progress','Stopping after the current QRZ request. Please wait for its result, then close the viewer again.')
+            event.ignore();return
         if self.drafts and self.drafts.entries:
             box=QMessageBox(self);box.setWindowTitle('Temporary corrections');box.setText('Keep temporary corrections for next time, or save them to the original log?')
             save=box.addButton('Save to original…',QMessageBox.ButtonRole.AcceptRole)

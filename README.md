@@ -23,6 +23,7 @@ English desktop viewer for Windows, Linux and macOS. Reads your **live `wsjtx_lo
 - Proportional world map with mouse-wheel zoom, +/− buttons, drag-to-pan and Reset, plus an on/off switch and callsign tooltips. Positions use Maidenhead grid centres; QSOs without valid grids remain in the table.
 - Right-click QSO editing with temporary corrections, pale yellow cells and confirmation before overwriting the original log.
 - QRZ.com XML lookups for cached station profile coordinates, configured from **QRZ.com…**.
+- Direct upload of selected or filtered QSOs to QRZ Logbook with confirmation and per-QSO results.
 - Export the current filtered/sorted snapshot as ADI, preserving all original fields and type indicators, including unknown application fields.
 - Remembers the log path and map preference. Detects appends, truncations and file replacements. If the file temporarily disappears or cannot be read, keeps the last successful snapshot and retries.
 
@@ -71,6 +72,18 @@ Use **Stop** to cancel a download while keeping the positions already received. 
 
 Downloaded coordinates are cached locally and can be refreshed or disabled. The map prefers QRZ coordinates when enabled, falling back to Maidenhead grid centres. Hover a station to see the source and download date. QRZ profile coordinates can differ from a portable or historical QSO location; country-centre responses are ignored. QSO records and ADI exports are not modified by QRZ lookups. [QRZ XML API documentation](https://www.qrz.com/docs/xml/current_spec.html).
 
+## Upload to QRZ Logbook
+
+1. Click **Upload to QRZ…**.
+2. Enter the **API Key** from the destination QRZ Logbook settings. This is separate from the XML lookup username/password. **XML Logbook Data** or a higher qualifying subscription supports uploads. The key stays in memory only.
+3. Click **Check API key** and enter your station callsign, matching that logbook. QSOs for a different station are rejected before sending.
+4. Choose **Selected QSOs** or **Filtered QSOs**. To send the whole log, select the **All** date filter and **All bands**, then choose **Filtered QSOs**.
+5. Click **Review and upload…**, check the count, station and UTC date range, then confirm.
+
+The upload uses a snapshot of the corrected data, including temporary edits. Original log files are not changed. Results are shown per QSO: uploaded, duplicate, rejected, unknown or not sent. Duplicates are not overwritten. **Stop after current** finishes the current request and sends no further QSOs. An uncertain network result stops the batch; check QRZ before retrying because the current QSO may already have arrived.
+
+[QRZ Logbook API guide](https://www.qrz.com/docs/logbook/QRZLogbookAPI.html) · [XML Logbook Data subscription](https://shop.qrz.com/products/xml-logbook-data-subscription-1-year)
+
 ## Test and build
 
 ```sh
@@ -83,7 +96,7 @@ Builds must run on their target OS. Output is `dist/WSJTX-Log-Viewer/` (Windows/
 
 ## GitHub downloads
 
-The published **v0.1.0** packages do not yet include the development features OpenStreetMap, QSO editing or QRZ.com lookups described above.
+The published **v0.1.0** packages do not yet include the development features OpenStreetMap, QSO editing, QRZ.com lookups or direct uploads described above.
 
 Download portable apps from [GitHub Releases](https://github.com/Podly27/wsjtx-log-viewer/releases/latest): Windows x64, Linux x64, macOS Intel and Apple Silicon. Release archives appear after all platform builds and tests succeed.
 
