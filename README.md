@@ -110,7 +110,7 @@ Builds must run on their target OS. Output is `dist/WSJTX-Log-Viewer/` (Windows/
 
 ## GitHub downloads
 
-The published **v0.1.0** packages do not yet include the development features OpenStreetMap, QSO editing, QRZ.com lookups or direct uploads described above.
+**v0.2.0** includes OpenStreetMap, QSO editing, QRZ.com lookups, manual and automatic uploads, secure API key storage and automatic upload restoration. See the [release notes](docs/releases/v0.2.0.md).
 
 Download portable apps from [GitHub Releases](https://github.com/Podly27/wsjtx-log-viewer/releases/latest): Windows x64, Linux x64, macOS Intel and Apple Silicon. Release archives appear after all platform builds and tests succeed.
 

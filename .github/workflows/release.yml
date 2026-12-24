@@ -17,9 +17,9 @@ jobs:
             platform: windows-x64
           - os: ubuntu-22.04
             platform: linux-x64
-          - os: macos-15-intel
+          - os: macos-26-intel
             platform: macos-x64
-          - os: macos-15
+          - os: macos-26
             platform: macos-arm64
     runs-on: ${{ matrix.os }}
     steps:
@@ -71,11 +71,34 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           pattern: release-*
           merge-multiple: true
           path: release
+      - name: Verify release archives and generate checksums
+        shell: python
+        run: |
+          import hashlib
+          from pathlib import Path
+          expected = {
+              'WSJTX-Log-Viewer-windows-x64.zip',
+              'WSJTX-Log-Viewer-linux-x64.tar.gz',
+              'WSJTX-Log-Viewer-macos-arm64.zip',
+              'WSJTX-Log-Viewer-macos-x64.zip',
+          }
+          actual = {p.name for p in Path('release').iterdir() if p.is_file()}
+          if actual != expected:
+              raise SystemExit(f'Unexpected release archive set: {actual}')
+          lines = []
+          for name in sorted(expected):
+              digest = hashlib.sha256()
+              with (Path('release') / name).open('rb') as stream:
+                  for block in iter(lambda: stream.read(1024 * 1024), b''):
+                      digest.update(block)
+              lines.append(f'{digest.hexdigest()}  {name}')
+          Path('release/SHA256SUMS.txt').write_text('\n'.join(lines) + '\n')
       - env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" release/* --repo "$GITHUB_REPOSITORY" --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" release/* --repo "$GITHUB_REPOSITORY" --verify-tag --title "WSJT-X Log Viewer $GITHUB_REF_NAME" --notes-file "docs/releases/$GITHUB_REF_NAME.md"
