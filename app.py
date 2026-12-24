@@ -15,6 +15,7 @@ from editor import QsoEditor
 from qrz import QrzClient,QrzDialog
 from qrz_upload import QrzUploader,QrzUploadDialog
 from qrz_auto import UploadLedger,AutoUpload
+from qrz_resume import UploadPreferences
 from drafts import DraftStore
 from editing import logger_running
 from core import parse_adi
@@ -39,7 +40,7 @@ class Table(QAbstractTableModel):
     def data(self, index, role):
         if index.isValid() and COLUMNS[index.column()][1]=='_QRZ_STATUS':
             receipt=self.qrz_status_provider(self.records[index.row()]);status=receipt.get('status','')
-            if role==Qt.ItemDataRole.DisplayRole:return {'Uploaded':'✓','Duplicate':'≈','Rejected':'!','Unknown':'?'}.get(status,'')
+            if role==Qt.ItemDataRole.DisplayRole:return {'Uploaded':'✓','Duplicate':'≈','Rejected':'!','Unknown':'?','Sending':'…'}.get(status,'')
             if role==Qt.ItemDataRole.TextAlignmentRole:return Qt.AlignmentFlag.AlignCenter
             if role==Qt.ItemDataRole.ToolTipRole:
                 if not status:return 'No confirmed upload of these QSO details to the current QRZ destination.'
@@ -246,6 +247,9 @@ class Window(QMainWindow):
         self.qrz_uploader.verified_changed.connect(lambda:self.upload_ledger.select(self.qrz_uploader.key))
         self.auto_upload.changed.connect(self.auto_upload_changed)
         self.auto_upload.message.connect(self.show_auto_status)
+        self.upload_preferences=UploadPreferences(self.qrz_uploader,self.auto_upload,self.settings,Path(qrz_directory)/'auto-upload.json',parent=self)
+        self.upload_preferences.notice.connect(self.show_auto_status)
+        self._close_after_upload=False;self.qrz_uploader.finished.connect(self.finish_upload_before_close)
         self.table.horizontalHeader().setSectionResizeMode(len(COLUMNS)-1,QHeaderView.ResizeMode.ResizeToContents)
         self.qrz=QrzClient(Path(qrz_directory)/'positions.json',self);self.qrz.changed.connect(self.refresh_qrz)
         self.refresh_qrz()
@@ -267,6 +271,7 @@ class Window(QMainWindow):
             candidates = [Path.home()/'.local/share/WSJT-X/wsjtx_log.adi', Path.home()/'Library/Application Support/WSJT-X/wsjtx_log.adi', Path.home()/'AppData/Local/WSJT-X/wsjtx_log.adi']
             path = next((str(p) for p in candidates if p.exists()), '')
         if path: self.watch(path)
+        QTimer.singleShot(0,self.upload_preferences.startup)
     def configure_qrz(self):
         def calls(selected):
             if selected:
@@ -283,7 +288,7 @@ class Window(QMainWindow):
                 records=[self.model.records[index.row()] for index in self.table.selectionModel().selectedRows()]
             else:records=self.model.records
             return [dict(record) for record in records]
-        dialog=QrzUploadDialog(self,self.qrz_uploader,self.settings,rows,self.auto_upload)
+        dialog=QrzUploadDialog(self,self.qrz_uploader,self.settings,rows,self.auto_upload,self.upload_preferences)
         dialog.exec();dialog.deleteLater()
     def auto_upload_source(self):
         corrected=self.corrected_records()
@@ -352,19 +357,23 @@ class Window(QMainWindow):
             QMessageBox.StandardButton.Yes|QMessageBox.StandardButton.No,QMessageBox.StandardButton.No)==QMessageBox.StandardButton.Yes:
             try:self.drafts.discard(); self.refresh()
             except OSError as e:QMessageBox.warning(self,'Cannot discard edits',str(e))
+    def finish_upload_before_close(self):
+        if self._close_after_upload:
+            self._close_after_upload=False;QTimer.singleShot(0,self.close)
     def closeEvent(self,event):
-        self.auto_upload.disable()
         if self.qrz_uploader.busy:
+            self.upload_preferences.prepare_shutdown();self._close_after_upload=True
             self.qrz_uploader.stop_after_current()
-            QMessageBox.information(self,'QRZ request in progress','Stopping after the current QRZ request. Please wait for its result, then close the viewer again.')
+            self.status.setText('Waiting for the current QRZ request before closing…')
             event.ignore();return
         if self.drafts and self.drafts.entries:
             box=QMessageBox(self);box.setWindowTitle('Temporary corrections');box.setText('Keep temporary corrections for next time, or save them to the original log?')
             save=box.addButton('Save to original…',QMessageBox.ButtonRole.AcceptRole)
             keep=box.addButton('Keep temporary changes',QMessageBox.ButtonRole.ActionRole)
             cancel=box.addButton(QMessageBox.StandardButton.Cancel);box.setDefaultButton(keep);box.exec()
-            if box.clickedButton()==cancel or (box.clickedButton()==save and not self.offer_save()):event.ignore();return
+            if box.clickedButton()==cancel or (box.clickedButton()==save and not self.offer_save()):self.upload_preferences.cancel_shutdown();event.ignore();return
         if self.qrz.busy:self.qrz.cancel()
+        self.upload_preferences.shutdown()
         event.accept()
     def change_theme(self, mode):
         self.settings.setValue('theme', mode)

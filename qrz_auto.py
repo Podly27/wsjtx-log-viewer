@@ -30,6 +30,12 @@ class UploadLedger(QObject):
             if self.path.exists():
                 data=json.loads(self.path.read_text());self.active=data['active'];self.books=data['books']
                 if not isinstance(self.books,dict):raise ValueError('Invalid upload history.')
+                interrupted=False
+                for book in self.books.values():
+                    for receipt in book.get('receipts',{}).values():
+                        if receipt.get('status')=='Sending':
+                            receipt['status']='Unknown';receipt['detail']='The previous request was interrupted. Check QRZ before retrying.';interrupted=True
+                if interrupted:self.save()
         except (OSError,ValueError,KeyError,TypeError):
             self.error='Upload history could not be read. Automatic upload is unavailable until this is resolved.'
     def save(self):
@@ -53,16 +59,18 @@ class UploadLedger(QObject):
 
 
 class AutoUpload(QObject):
+    checkpoint=Signal()
     changed=Signal(bool)
     message=Signal(str)
     def __init__(self,client,ledger,provider,parent=None):
         super().__init__(parent);self.client=client;self.ledger=ledger;self.provider=provider
-        self.enabled=False;self.station='';self.source='';self.baseline=[];self.pause_reason=''
+        self.enabled=False;self.station='';self.source='';self.baseline=[];self.pause_reason='';self.suspending=False
         self.timer=QTimer(self);self.timer.setInterval(1000);self.timer.timeout.connect(self.tick)
         client.row_finished.connect(self.record_result)
         client.finished.connect(self.batch_finished)
         client.credentials_changed.connect(lambda:self.disable('API key changed. Enable automatic upload again after verification.'))
-        client.stop_requested.connect(lambda:self.disable('Automatic upload stopped.'))
+        client.stop_requested.connect(lambda:None if self.suspending else self.disable('Automatic upload stopped.'))
+        client.before_send=self.record_start
     def enable(self,station,include_existing=False):
         if self.client.busy:raise ValueError('Wait for the current QRZ operation to finish.')
         if not self.client.verified:raise ValueError('Check the API key first.')
@@ -76,7 +84,7 @@ class AutoUpload(QObject):
         if not re.fullmatch(r'[A-Z0-9/]+',station):raise ValueError('Enter your station callsign.')
         if self.client.book_station and self.client.book_station!=station:raise ValueError('Station does not match the verified QRZ logbook.')
         self.station=station;self.source=source;self.baseline=[] if include_existing else deepcopy(original)
-        self.enabled=True;self.pause_reason='';self.timer.start();self.changed.emit(True)
+        self.enabled=True;self.suspending=False;self.pause_reason='';self.timer.start();self.changed.emit(True)
     def disable(self,reason='Automatic upload is off.'):
         self.enabled=False;self.timer.stop();self.pause_reason=reason;self.changed.emit(False);self.message.emit(reason)
     def tick(self):
@@ -95,12 +103,18 @@ class AutoUpload(QObject):
                 if self.ledger.receipt(record,destination_id(self.client.key),self.station):continue
                 pending.extend(prepare_records([record],self.station))
             if pending:self.client.start(pending,self.station)
+            else:self.checkpoint.emit()
         except ValueError as error:self.disable('Automatic upload paused: '+str(error))
+    def record_start(self,row):
+        receipt=dict(row,status='Sending',detail='QRZ request pending. If interrupted, check QRZ before retrying.')
+        self.ledger.mark(getattr(self.client,'batch_key',self.client.key),receipt,value(row['record'],'STATION_CALLSIGN'))
     def record_result(self,row):
         if row['status'] not in ('Uploaded','Duplicate','Rejected','Unknown'):return
         station=value(row['record'],'STATION_CALLSIGN')
         try:self.ledger.mark(getattr(self.client,'batch_key',self.client.key),row,station)
         except OSError:self.disable(self.ledger.error)
     def batch_finished(self):
+        if self.suspending:return
         if self.enabled and (not self.client.verified or any(row['status'] in ('Unknown','Rejected','Not sent') for row in self.client.results)):
             self.disable('Automatic upload paused. Review the QRZ results before enabling it again.')
+        elif self.enabled:self.checkpoint.emit()

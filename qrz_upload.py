@@ -48,11 +48,13 @@ class QrzUploader(QObject):
     credentials_changed=Signal()
     stop_requested=Signal()
     verified_changed=Signal()
+    verification_failed=Signal(str)
     message=Signal(str)
     busy_changed=Signal(bool)
     def __init__(self,parent=None):
         super().__init__(parent)
         self.network=QNetworkAccessManager(self)
+        self.before_send=None
         self.key='';self.verified=False;self.book_station='';self.book_label=''
         self.busy=False;self.reply=None;self.results=[];self.index=0;self.stopping=False
         self.timer=QTimer(self);self.timer.setSingleShot(True);self.timer.timeout.connect(self.send_next)
@@ -90,14 +92,15 @@ class QrzUploader(QObject):
     def checked(self,response):
         self.set_busy(False)
         if response['RESULT']!='OK':
-            self.message.emit(self.clean(response.get('REASON') or 'QRZ API key or subscription was not accepted.'));return
+            reason=self.clean(response.get('REASON') or 'QRZ API key or subscription was not accepted.')
+            self.message.emit(reason);self.verification_failed.emit(reason);return
         data={k.upper():v[-1] for k,v in parse_qs(response.get('DATA',''),keep_blank_values=True).items()}
         data.update({k:v for k,v in response.items() if k!='DATA'})
         self.book_station=(data.get('STATION_CALLSIGN') or data.get('CALLSIGN') or data.get('CALL') or '').strip().upper()
         self.book_label=data.get('BOOKNAME') or data.get('BOOK_NAME') or self.book_station
         self.verified=True;self.verified_changed.emit()
         self.message.emit('API key verified'+(' · '+self.clean(self.book_label) if self.book_label else '. Confirm the destination logbook for this key on QRZ.'))
-    def check_failed(self,message):self.set_busy(False);self.message.emit(message+' API key was not verified.')
+    def check_failed(self,message):self.set_busy(False);self.message.emit(message+' API key was not verified.');self.verification_failed.emit(message)
     def start(self,prepared,station):
         if self.busy:raise ValueError('Another QRZ request is in progress.')
         if not self.verified:raise ValueError('Check the API key before uploading.')
@@ -110,6 +113,11 @@ class QrzUploader(QObject):
         if self.stopping or self.index>=len(self.results):self.finish();return
         row=self.results[self.index];row['status']='Sending';self.changed.emit()
         self.message.emit(f'Sending QSO {self.index+1}/{len(self.results)} to QRZ…')
+        if self.before_send:
+            try:self.before_send(row)
+            except OSError:
+                row['status']='Not sent';row['detail']='Upload history could not be saved; no request was sent.'
+                self.stopping=True;self.finish();return
         # Never pass OPTION=REPLACE. Duplicate or confirmed QSOs must stay untouched.
         self.post({'KEY':self.key,'ACTION':'INSERT','ADIF':row['adif']},self.received,self.uncertain)
     def received(self,response):
@@ -145,8 +153,8 @@ class QrzUploader(QObject):
 
 
 class QrzUploadDialog(QDialog):
-    def __init__(self,parent,client,settings,rows,automatic=None):
-        super().__init__(parent);self.client=client;self.settings=settings;self.rows=rows;self.automatic=automatic
+    def __init__(self,parent,client,settings,rows,automatic=None,preferences=None):
+        super().__init__(parent);self.client=client;self.settings=settings;self.rows=rows;self.automatic=automatic;self.preferences=preferences
         self.setWindowTitle('Upload QSOs to QRZ Logbook');self.resize(800,540)
         layout=QVBoxLayout(self);form=QFormLayout()
         self.api_key=QLineEdit(client.key);self.api_key.setEchoMode(QLineEdit.EchoMode.Password)
@@ -158,8 +166,15 @@ class QrzUploadDialog(QDialog):
             except ValueError:pass
         self.scope=QComboBox();self.scope.addItems(['Selected QSOs','Filtered QSOs'])
         form.addRow('Logbook API Key',self.api_key);form.addRow('Your station callsign',self.station);form.addRow('Send',self.scope);layout.addLayout(form)
-        hint=QLabel('Get the API Key from the destination QRZ Logbook settings. This is separate from the XML lookup password. QRZ API upload requires a subscription. The key stays in memory only. Temporary corrections are included.');hint.setWordWrap(True);layout.addWidget(hint)
-        self.auto_toggle=QCheckBox('Automatically upload new QSOs (this session)')
+        hint=QLabel('Get the API Key from the destination QRZ Logbook settings. This is separate from the XML lookup password. QRZ API upload requires a subscription. Use the system credential store to remember the key securely. Temporary corrections are included.');hint.setWordWrap(True);layout.addWidget(hint)
+        self.remember_key=QCheckBox('Save API key securely in the system credential store')
+        self.remember_key.setChecked(preferences.remember if preferences else False)
+        self.remember_key.setEnabled(preferences is not None);layout.addWidget(self.remember_key)
+        self.key_notice=QLabel(preferences.error if preferences else 'API key is kept only in memory.')
+        self.key_notice.setTextFormat(Qt.TextFormat.PlainText);self.key_notice.setWordWrap(True);layout.addWidget(self.key_notice)
+        if preferences:
+            preferences.notice.connect(self.key_notice.setText);self.remember_key.toggled.connect(self.remember_changed)
+        self.auto_toggle=QCheckBox('Automatically upload new QSOs')
         self.include_existing=QCheckBox('Also upload existing unsent QSOs when enabling')
         layout.addWidget(self.auto_toggle);layout.addWidget(self.include_existing)
         if automatic:
@@ -184,7 +199,14 @@ class QrzUploadDialog(QDialog):
     def update_selection(self):
         try:count=len(self.rows(self.scope.currentIndex()==0));self.selection.setText(f'{count} QSOs in this scope.')
         except ValueError as error:self.selection.setText(str(error))
-    def check_key(self):self.client.configure(self.api_key.text());self.client.check_key()
+    def remember_changed(self,enabled):
+        if not self.preferences:return
+        try:self.preferences.remember_key(enabled)
+        except (RuntimeError,OSError) as error:
+            self.remember_key.blockSignals(True);self.remember_key.setChecked(self.preferences.remember);self.remember_key.blockSignals(False)
+            self.key_notice.setText(str(error))
+    def check_key(self):
+        self.client.configure(self.api_key.text());self.client.check_key()
     def review(self):
         self.client.configure(self.api_key.text())
         try:
@@ -219,7 +241,8 @@ class QrzUploadDialog(QDialog):
             text=(f'Enable automatic upload to QRZ.com for {station}?\n\n'
                 'New QSOs appended to the current log will be sent with all fields and temporary corrections, regardless of table filters. '
                 + ('Existing unsent QSOs will also be included. ' if self.include_existing.isChecked() else 'Existing QSOs will not be sent. ')
-                + 'The API key is kept only until the viewer closes. Duplicates are not overwritten.')
+                + ('The API key and automatic-upload setting will be restored after restart using the system credential store. ' if self.preferences and self.preferences.remember else 'Automatic upload will run only in this session. ')
+                + 'Duplicates are not overwritten.')
             if QMessageBox.question(self,'Enable automatic QRZ upload?',text,QMessageBox.StandardButton.Yes|QMessageBox.StandardButton.No,QMessageBox.StandardButton.No)!=QMessageBox.StandardButton.Yes:
                 self.sync_auto(False);return
             self.automatic.enable(station,self.include_existing.isChecked())
@@ -236,6 +259,7 @@ class QrzUploadDialog(QDialog):
         enabled=bool(self.automatic and self.automatic.enabled)
         for widget in (self.api_key,self.station,self.check):widget.setEnabled(not busy and not enabled)
         self.include_existing.setEnabled(not busy and not enabled)
+        self.remember_key.setEnabled(self.preferences is not None and not busy and not enabled)
         self.auto_toggle.setEnabled(self.automatic is not None and (enabled or not busy))
     def done(self,result):
         if self.client.busy and not (self.automatic and self.automatic.enabled):

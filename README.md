@@ -75,8 +75,8 @@ Downloaded coordinates are cached locally and can be refreshed or disabled. The 
 ## Upload to QRZ Logbook
 
 1. Click **Upload to QRZ…**.
-2. Enter the **API Key** from the destination QRZ Logbook settings. This is separate from the XML lookup username/password. **XML Logbook Data** or a higher qualifying subscription supports uploads. The key stays in memory only.
-3. Click **Check API key** and enter your station callsign, matching that logbook. QSOs for a different station are rejected before sending.
+2. Enter the **API Key** from the destination QRZ Logbook settings. This is separate from the XML lookup username/password. **XML Logbook Data** or a higher qualifying subscription supports uploads. Leave **Save API key securely in the system credential store** enabled to remember it.
+3. Click **Check API key**. A verified key is saved securely when remembering is enabled. Enter your station callsign, matching that logbook. QSOs for a different station are rejected before sending.
 4. Choose **Selected QSOs** or **Filtered QSOs**. To send the whole log, select the **All** date filter and **All bands**, then choose **Filtered QSOs**.
 5. Click **Review and upload…**, check the count, station and UTC date range, then confirm.
 
@@ -84,11 +84,17 @@ The upload uses a snapshot of the corrected data, including temporary edits. Ori
 
 ### Automatic upload and QRZ status
 
-After checking the API key, enable **Automatically upload new QSOs (this session)** and confirm the destination. The viewer then sends new QSOs appended to the monitored log, independently of table filters. Optionally select **Also upload existing unsent QSOs when enabling** to include the backlog. Closing the upload settings leaves automatic sending active; turning it off stops after the current request.
+After checking the API key, enable **Automatically upload new QSOs** and confirm the destination. The viewer then sends new QSOs appended to the monitored log, independently of table filters. Optionally select **Also upload existing unsent QSOs when enabling** to include the backlog. Closing the upload settings leaves automatic sending active; turning it off stops after the current request. With secure key storage enabled, the setting is restored after restarting the viewer. QRZ access is verified before sending resumes, and new unsent QSOs added while the viewer was closed are included.
 
 The **QRZ** column shows **✓** only after QRZ confirms insertion of those QSO details. **≈** means QRZ reported an existing duplicate without overwriting it; **!** means rejected and **?** means the result is uncertain. Receipts survive restarts and are specific to the destination logbook and QSO contents. Editing a previously uploaded QSO removes its checkmark until the corrected contents are successfully uploaded.
 
-Automatic sending pauses after rejected or uncertain requests, conflicting temporary edits, a different source log, or changes to existing source records. Previously failed or uncertain attempts require manual review and are not retried automatically. After restarting the viewer, re-enter and verify the API key and enable automatic upload again. The API key is never saved to disk.
+Automatic sending pauses after rejected or uncertain requests, conflicting temporary edits, a different source log, or changes to existing source records. Previously failed or uncertain attempts require manual review and are not retried automatically. Upload progress is saved after completed batches. An interrupted request is marked uncertain and is not resent automatically after a crash. A locked credential store or failed QRZ verification keeps automatic sending inactive until access is restored.
+
+### Secure API key storage
+
+The Logbook API key is stored in **macOS Keychain**, **Windows Credential Manager**, or the desktop **Secret Service** on Linux. It is not written to ordinary settings, log files or upload checkpoints. The operating system may ask you to unlock or grant access to its credential store. On Linux, an available Secret Service provider is required for remembering the key; there is no plaintext fallback.
+
+To remove the saved key, turn off automatic uploading and uncheck **Save API key securely in the system credential store**. The app removes the stored credential and disables automatic restart. You can still use the key in memory for the current session. XML lookup passwords remain session-only and are separate from the Logbook API key.
 
 [QRZ Logbook API guide](https://www.qrz.com/docs/logbook/QRZLogbookAPI.html) · [XML Logbook Data subscription](https://shop.qrz.com/products/xml-logbook-data-subscription-1-year)
 
