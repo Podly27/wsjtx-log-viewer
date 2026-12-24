@@ -23,7 +23,7 @@ English desktop viewer for Windows, Linux and macOS. Reads your **live `wsjtx_lo
 - Proportional world map with mouse-wheel zoom, +/− buttons, drag-to-pan and Reset, plus an on/off switch and callsign tooltips. Positions use Maidenhead grid centres; QSOs without valid grids remain in the table.
 - Right-click QSO editing with temporary corrections, pale yellow cells and confirmation before overwriting the original log.
 - QRZ.com XML lookups for cached station profile coordinates, configured from **QRZ.com…**.
-- Direct upload of selected or filtered QSOs to QRZ Logbook with confirmation and per-QSO results.
+- Manual or opt-in automatic QRZ Logbook uploads, with persistent per-QSO upload status in the **QRZ** column.
 - Export the current filtered/sorted snapshot as ADI, preserving all original fields and type indicators, including unknown application fields.
 - Remembers the log path and map preference. Detects appends, truncations and file replacements. If the file temporarily disappears or cannot be read, keeps the last successful snapshot and retries.
 
@@ -81,6 +81,14 @@ Downloaded coordinates are cached locally and can be refreshed or disabled. The 
 5. Click **Review and upload…**, check the count, station and UTC date range, then confirm.
 
 The upload uses a snapshot of the corrected data, including temporary edits. Original log files are not changed. Results are shown per QSO: uploaded, duplicate, rejected, unknown or not sent. Duplicates are not overwritten. **Stop after current** finishes the current request and sends no further QSOs. An uncertain network result stops the batch; check QRZ before retrying because the current QSO may already have arrived.
+
+### Automatic upload and QRZ status
+
+After checking the API key, enable **Automatically upload new QSOs (this session)** and confirm the destination. The viewer then sends new QSOs appended to the monitored log, independently of table filters. Optionally select **Also upload existing unsent QSOs when enabling** to include the backlog. Closing the upload settings leaves automatic sending active; turning it off stops after the current request.
+
+The **QRZ** column shows **✓** only after QRZ confirms insertion of those QSO details. **≈** means QRZ reported an existing duplicate without overwriting it; **!** means rejected and **?** means the result is uncertain. Receipts survive restarts and are specific to the destination logbook and QSO contents. Editing a previously uploaded QSO removes its checkmark until the corrected contents are successfully uploaded.
+
+Automatic sending pauses after rejected or uncertain requests, conflicting temporary edits, a different source log, or changes to existing source records. Previously failed or uncertain attempts require manual review and are not retried automatically. After restarting the viewer, re-enter and verify the API key and enable automatic upload again. The API key is never saved to disk.
 
 [QRZ Logbook API guide](https://www.qrz.com/docs/logbook/QRZLogbookAPI.html) · [XML Logbook Data subscription](https://shop.qrz.com/products/xml-logbook-data-subscription-1-year)
 

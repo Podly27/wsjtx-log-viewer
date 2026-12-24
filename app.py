@@ -14,6 +14,7 @@ from detailmap import detailed_map_class
 from editor import QsoEditor
 from qrz import QrzClient,QrzDialog
 from qrz_upload import QrzUploader,QrzUploadDialog
+from qrz_auto import UploadLedger,AutoUpload
 from drafts import DraftStore
 from editing import logger_running
 from core import parse_adi
@@ -21,13 +22,14 @@ from core import LogReader, value, filtered, grid_location, export_adi
 
 COLUMNS = [('Date (UTC)', 'QSO_DATE'), ('Time (UTC)', 'TIME_ON'), ('Callsign', 'CALL'),
            ('Band', 'BAND'), ('Freq. (MHz)', 'FREQ'), ('Mode', 'MODE'),
-           ('Sent', 'RST_SENT'), ('Received', 'RST_RCVD'), ('Grid', 'GRIDSQUARE'), ('Name', 'NAME')]
+           ('Sent', 'RST_SENT'), ('Received', 'RST_RCVD'), ('Grid', 'GRIDSQUARE'), ('Name', 'NAME'), ('QRZ', '_QRZ_STATUS')]
 
 class Table(QAbstractTableModel):
     def __init__(self):
         super().__init__()
         self.records = []
         self.changed_cells = {}
+        self.qrz_status_provider=lambda record:{}
         self.column, self.order = 0, Qt.SortOrder.DescendingOrder
     def rowCount(self, parent=QModelIndex()): return 0 if parent.isValid() else len(self.records)
     def columnCount(self, parent=QModelIndex()): return 0 if parent.isValid() else len(COLUMNS)
@@ -35,6 +37,17 @@ class Table(QAbstractTableModel):
         if role == Qt.ItemDataRole.DisplayRole:
             return COLUMNS[section][0] if orientation == Qt.Orientation.Horizontal else section + 1
     def data(self, index, role):
+        if index.isValid() and COLUMNS[index.column()][1]=='_QRZ_STATUS':
+            receipt=self.qrz_status_provider(self.records[index.row()]);status=receipt.get('status','')
+            if role==Qt.ItemDataRole.DisplayRole:return {'Uploaded':'✓','Duplicate':'≈','Rejected':'!','Unknown':'?'}.get(status,'')
+            if role==Qt.ItemDataRole.TextAlignmentRole:return Qt.AlignmentFlag.AlignCenter
+            if role==Qt.ItemDataRole.ToolTipRole:
+                if not status:return 'No confirmed upload of these QSO details to the current QRZ destination.'
+                return status+' · '+receipt.get('utc','')[:19]+' UTC\n'+receipt.get('detail','')
+            if role==Qt.ItemDataRole.ForegroundRole:
+                dark=QApplication.instance() and QApplication.instance().palette().window().color().lightness()<128
+                return QColor(('#78dea5' if dark else '#176438') if status=='Uploaded' else ('#ffce78' if dark else '#865000'))
+            return None
         if index.isValid() and COLUMNS[index.column()][1] in self.changed_cells.get(id(self.records[index.row()]), set()):
             if role == Qt.ItemDataRole.BackgroundRole: return QColor('#fff0b3')
             if role == Qt.ItemDataRole.ForegroundRole: return QColor('#382f13')
@@ -53,7 +66,7 @@ class Table(QAbstractTableModel):
     def _sort(self):
         key = COLUMNS[self.column][1]
         def sortkey(r):
-            v = value(r, key)
+            v = self.qrz_status_provider(r).get('status','') if key=='_QRZ_STATUS' else value(r, key)
             if key == 'FREQ':
                 try: return float(v)
                 except ValueError: return -1
@@ -226,6 +239,14 @@ class Window(QMainWindow):
         self.map = detailed_map_class(Map)(); split.addWidget(self.map); split.setSizes([420, 260]); self.map.setVisible(self.map_toggle.isChecked())
         qrz_directory=os.environ.get('WSJTX_VIEWER_QRZ_DIR',str(Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppLocalDataLocation))/'qrz'))
         self.qrz_uploader=QrzUploader(self)
+        self.upload_ledger=UploadLedger(Path(qrz_directory)/'upload-status.json',self)
+        self.model.qrz_status_provider=self.upload_ledger.receipt
+        self.auto_upload=AutoUpload(self.qrz_uploader,self.upload_ledger,self.auto_upload_source,self)
+        self.upload_ledger.changed.connect(self.update_upload_column)
+        self.qrz_uploader.verified_changed.connect(lambda:self.upload_ledger.select(self.qrz_uploader.key))
+        self.auto_upload.changed.connect(self.auto_upload_changed)
+        self.auto_upload.message.connect(self.show_auto_status)
+        self.table.horizontalHeader().setSectionResizeMode(len(COLUMNS)-1,QHeaderView.ResizeMode.ResizeToContents)
         self.qrz=QrzClient(Path(qrz_directory)/'positions.json',self);self.qrz.changed.connect(self.refresh_qrz)
         self.refresh_qrz()
         self.status = QLabel('Live monitoring · checks every second · all dates in UTC')
@@ -262,8 +283,20 @@ class Window(QMainWindow):
                 records=[self.model.records[index.row()] for index in self.table.selectionModel().selectedRows()]
             else:records=self.model.records
             return [dict(record) for record in records]
-        dialog=QrzUploadDialog(self,self.qrz_uploader,self.settings,rows)
+        dialog=QrzUploadDialog(self,self.qrz_uploader,self.settings,rows,self.auto_upload)
         dialog.exec();dialog.deleteLater()
+    def auto_upload_source(self):
+        corrected=self.corrected_records()
+        return (str(self.reader.path.resolve()) if self.reader else '',self.records,corrected,bool(self.drafts and self.drafts.conflicts))
+    def update_upload_column(self):
+        if self.model.rowCount():
+            self.model.dataChanged.emit(self.model.index(0,len(COLUMNS)-1),self.model.index(self.model.rowCount()-1,len(COLUMNS)-1))
+    def auto_upload_changed(self,enabled):
+        self.upload_qrz_button.setText('QRZ upload · Auto' if enabled else ('QRZ upload · Paused' if self.auto_upload.pause_reason.startswith('Automatic upload paused') else 'Upload to QRZ…'))
+        if hasattr(self,'summary'):self.refresh()
+    def show_auto_status(self,message):
+        self.upload_qrz_button.setToolTip(message)
+        if hasattr(self,'status'):self.status.setText(message)
     def refresh_qrz(self):
         self.map.qrz_positions=self.qrz.positions
         self.map.use_qrz_positions=self.settings.value('qrz/enabled',True,type=bool)
@@ -320,6 +353,7 @@ class Window(QMainWindow):
             try:self.drafts.discard(); self.refresh()
             except OSError as e:QMessageBox.warning(self,'Cannot discard edits',str(e))
     def closeEvent(self,event):
+        self.auto_upload.disable()
         if self.qrz_uploader.busy:
             self.qrz_uploader.stop_after_current()
             QMessageBox.information(self,'QRZ request in progress','Stopping after the current QRZ request. Please wait for its result, then close the viewer again.')
@@ -386,6 +420,7 @@ class Window(QMainWindow):
         self.summary.setText(f'{len(self.visible):,} / {len(self.records):,} QSOs  ·  {len({value(r, "CALL").upper() for r in self.visible}):,} stations  ·  {mapped:,} QSOs with map location')
         pending=len(self.drafts.entries) if self.drafts else 0
         conflicts=len(self.drafts.conflicts) if self.drafts else 0
+        if hasattr(self,'auto_upload') and self.auto_upload.enabled:self.summary.setText(self.summary.text()+'  ·  QRZ auto: On')
         if pending:self.summary.setText(self.summary.text()+f'  ·  {pending} temporary edits (yellow)')
         if conflicts:self.summary.setText(self.summary.text()+f'  ·  {conflicts} source conflicts: edits kept, export paused')
         self.save_pending.setEnabled(bool(pending));self.discard_pending.setEnabled(bool(pending))

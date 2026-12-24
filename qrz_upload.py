@@ -5,7 +5,7 @@ from urllib.parse import parse_qs, urlencode
 from PySide6.QtCore import QObject, Signal, QTimer, QUrl, QByteArray, Qt
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkRequest, QNetworkReply
 from PySide6.QtWidgets import (QDialog,QVBoxLayout,QFormLayout,QLineEdit,QLabel,QPushButton,
-    QHBoxLayout,QComboBox,QDialogButtonBox,QMessageBox,QTableWidget,QTableWidgetItem,QHeaderView)
+    QHBoxLayout,QComboBox,QCheckBox,QDialogButtonBox,QMessageBox,QTableWidget,QTableWidgetItem,QHeaderView)
 from core import value
 
 ENDPOINT='https://logbook.qrz.com/api'
@@ -43,6 +43,11 @@ def prepare_records(records,station):
 
 class QrzUploader(QObject):
     changed=Signal()
+    row_finished=Signal(object)
+    finished=Signal()
+    credentials_changed=Signal()
+    stop_requested=Signal()
+    verified_changed=Signal()
     message=Signal(str)
     busy_changed=Signal(bool)
     def __init__(self,parent=None):
@@ -53,7 +58,8 @@ class QrzUploader(QObject):
         self.timer=QTimer(self);self.timer.setSingleShot(True);self.timer.timeout.connect(self.send_next)
     def configure(self,key):
         key=key.strip()
-        if key!=self.key:self.key=key;self.verified=False;self.book_station='';self.book_label=''
+        if key!=self.key:
+            self.key=key;self.verified=False;self.book_station='';self.book_label='';self.credentials_changed.emit()
     def clean(self,message):
         return (message.replace(self.key,'[hidden]') if self.key else message)[:500]
     def post(self,parameters,callback,failed):
@@ -89,7 +95,7 @@ class QrzUploader(QObject):
         data.update({k:v for k,v in response.items() if k!='DATA'})
         self.book_station=(data.get('STATION_CALLSIGN') or data.get('CALLSIGN') or data.get('CALL') or '').strip().upper()
         self.book_label=data.get('BOOKNAME') or data.get('BOOK_NAME') or self.book_station
-        self.verified=True
+        self.verified=True;self.verified_changed.emit()
         self.message.emit('API key verified'+(' · '+self.clean(self.book_label) if self.book_label else '. Confirm the destination logbook for this key on QRZ.'))
     def check_failed(self,message):self.set_busy(False);self.message.emit(message+' API key was not verified.')
     def start(self,prepared,station):
@@ -98,7 +104,7 @@ class QrzUploader(QObject):
         if self.book_station and self.book_station!=station.upper():raise ValueError('The verified QRZ logbook callsign does not match your station callsign.')
         if not prepared:raise ValueError('No QSOs to upload.')
         self.results=[dict(row,record=dict(row['record']),status='Pending',detail='') for row in prepared]
-        self.index=0;self.stopping=False;self.set_busy(True);self.changed.emit();self.send_next()
+        self.batch_key=self.key;self.index=0;self.stopping=False;self.set_busy(True);self.changed.emit();self.send_next()
     def send_next(self):
         if not self.busy:return
         if self.stopping or self.index>=len(self.results):self.finish();return
@@ -116,16 +122,16 @@ class QrzUploader(QObject):
             row['status']='Rejected';row['detail']=reason or 'QRZ rejected this QSO.'
         else:
             self.uncertain('QRZ did not clearly confirm this insertion.');return
-        self.index+=1;self.changed.emit()
+        self.row_finished.emit(dict(row));self.index+=1;self.changed.emit()
         if result=='AUTH' or (result=='FAIL' and any(text in reason.lower() for text in ('invalid key','access key','subscription','permission denied'))):self.verified=False;self.stopping=True
         if self.stopping or self.index>=len(self.results):self.finish()
         else:self.timer.start(1000)
     def uncertain(self,message):
         row=self.results[self.index];row['status']='Unknown';row['detail']=message+' Check QRZ before retrying; the QSO may have been accepted.'
-        self.index+=1;self.stopping=True;self.changed.emit();self.finish()
+        self.row_finished.emit(dict(row));self.index+=1;self.stopping=True;self.changed.emit();self.finish()
     def stop_after_current(self):
         if not self.busy:return
-        self.stopping=True;self.timer.stop()
+        self.stop_requested.emit();self.stopping=True;self.timer.stop()
         if self.reply:self.message.emit('Stopping after the current request. It cannot be recalled once sent.')
         else:self.finish()
     def finish(self):
@@ -134,12 +140,13 @@ class QrzUploader(QObject):
             if row['status']=='Pending':row['status']='Not sent'
         self.set_busy(False);self.changed.emit()
         counts={status:sum(r['status']==status for r in self.results) for status in ('Uploaded','Duplicate','Rejected','Unknown','Not sent')}
+        self.finished.emit()
         self.message.emit(' · '.join(f'{number} {status.lower()}' for status,number in counts.items() if number) or 'No QSOs sent.')
 
 
 class QrzUploadDialog(QDialog):
-    def __init__(self,parent,client,settings,rows):
-        super().__init__(parent);self.client=client;self.settings=settings;self.rows=rows
+    def __init__(self,parent,client,settings,rows,automatic=None):
+        super().__init__(parent);self.client=client;self.settings=settings;self.rows=rows;self.automatic=automatic
         self.setWindowTitle('Upload QSOs to QRZ Logbook');self.resize(800,540)
         layout=QVBoxLayout(self);form=QFormLayout()
         self.api_key=QLineEdit(client.key);self.api_key.setEchoMode(QLineEdit.EchoMode.Password)
@@ -152,6 +159,14 @@ class QrzUploadDialog(QDialog):
         self.scope=QComboBox();self.scope.addItems(['Selected QSOs','Filtered QSOs'])
         form.addRow('Logbook API Key',self.api_key);form.addRow('Your station callsign',self.station);form.addRow('Send',self.scope);layout.addLayout(form)
         hint=QLabel('Get the API Key from the destination QRZ Logbook settings. This is separate from the XML lookup password. QRZ API upload requires a subscription. The key stays in memory only. Temporary corrections are included.');hint.setWordWrap(True);layout.addWidget(hint)
+        self.auto_toggle=QCheckBox('Automatically upload new QSOs (this session)')
+        self.include_existing=QCheckBox('Also upload existing unsent QSOs when enabling')
+        layout.addWidget(self.auto_toggle);layout.addWidget(self.include_existing)
+        if automatic:
+            self.auto_toggle.setChecked(automatic.enabled)
+            self.auto_toggle.toggled.connect(self.toggle_automatic)
+            automatic.changed.connect(self.sync_auto)
+        else:self.auto_toggle.setEnabled(False);self.include_existing.setEnabled(False)
         self.selection=QLabel();layout.addWidget(self.selection)
         controls=QHBoxLayout();self.check=QPushButton('Check API key');self.upload=QPushButton('Review and upload…');self.stop=QPushButton('Stop after current')
         for button in (self.check,self.upload,self.stop):controls.addWidget(button)
@@ -159,6 +174,7 @@ class QrzUploadDialog(QDialog):
         self.report=QTableWidget(0,6);self.report.setHorizontalHeaderLabels(['Callsign','Date UTC','Time UTC','Band','Result','Details'])
         self.report.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers);self.report.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents);self.report.horizontalHeader().setStretchLastSection(True);layout.addWidget(self.report,1)
         self.status=QLabel('Check the API key, then review the selected QSOs before sending.');self.status.setTextFormat(Qt.TextFormat.PlainText);self.status.setWordWrap(True);layout.addWidget(self.status)
+        if automatic:automatic.message.connect(self.status.setText)
         buttons=QDialogButtonBox(QDialogButtonBox.StandardButton.Close);buttons.rejected.connect(self.accept);layout.addWidget(buttons)
         self.check.clicked.connect(self.check_key);self.upload.clicked.connect(self.review);self.stop.clicked.connect(client.stop_after_current)
         self.scope.currentIndexChanged.connect(self.update_selection)
@@ -191,10 +207,37 @@ class QrzUploadDialog(QDialog):
         for i,row in enumerate(self.client.results):
             values=[value(row['record'],k) for k in ('CALL','QSO_DATE','TIME_ON','BAND')]+[row['status'],row['detail']]
             for j,text in enumerate(values):self.report.setItem(i,j,QTableWidgetItem(text))
+    def toggle_automatic(self,enabled):
+        if not self.automatic:return
+        if not enabled:
+            self.automatic.disable();self.client.stop_after_current();self.set_busy(self.client.busy);return
+        self.client.configure(self.api_key.text())
+        station=self.station.text().strip().upper()
+        try:
+            if not self.client.verified:raise ValueError('Check the API key first.')
+            if self.client.busy:raise ValueError('Wait for the current operation to finish.')
+            text=(f'Enable automatic upload to QRZ.com for {station}?\n\n'
+                'New QSOs appended to the current log will be sent with all fields and temporary corrections, regardless of table filters. '
+                + ('Existing unsent QSOs will also be included. ' if self.include_existing.isChecked() else 'Existing QSOs will not be sent. ')
+                + 'The API key is kept only until the viewer closes. Duplicates are not overwritten.')
+            if QMessageBox.question(self,'Enable automatic QRZ upload?',text,QMessageBox.StandardButton.Yes|QMessageBox.StandardButton.No,QMessageBox.StandardButton.No)!=QMessageBox.StandardButton.Yes:
+                self.sync_auto(False);return
+            self.automatic.enable(station,self.include_existing.isChecked())
+            self.settings.setValue('qrz/upload_station',station)
+        except ValueError as error:
+            self.sync_auto(False);QMessageBox.warning(self,'Automatic upload not enabled',str(error))
+        self.set_busy(self.client.busy)
+    def sync_auto(self,enabled):
+        self.auto_toggle.blockSignals(True);self.auto_toggle.setChecked(enabled);self.auto_toggle.blockSignals(False)
+        self.set_busy(self.client.busy)
     def set_busy(self,busy):
         for widget in (self.check,self.upload,self.api_key,self.station,self.scope):widget.setEnabled(not busy)
         self.stop.setEnabled(busy and bool(self.client.results))
+        enabled=bool(self.automatic and self.automatic.enabled)
+        for widget in (self.api_key,self.station,self.check):widget.setEnabled(not busy and not enabled)
+        self.include_existing.setEnabled(not busy and not enabled)
+        self.auto_toggle.setEnabled(self.automatic is not None and (enabled or not busy))
     def done(self,result):
-        if self.client.busy:
+        if self.client.busy and not (self.automatic and self.automatic.enabled):
             self.client.stop_after_current();self.status.setText('Wait for the current request to finish, then close this window.');return
         self.client.configure(self.api_key.text());super().done(result)
