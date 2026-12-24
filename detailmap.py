@@ -9,6 +9,7 @@ from PySide6.QtGui import QPainter, QColor, QPen, QPolygonF, QPixmap, QDesktopSe
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkRequest, QNetworkDiskCache, QNetworkReply
 from PySide6.QtWidgets import QComboBox, QLabel
 from core import value, grid_location
+from qrz_data import station_details
 
 MAX_LAT = 85.05112878
 
@@ -112,7 +113,7 @@ def detailed_map_class(base):
         def station_location(self,record):
             call=value(record,'CALL').strip().upper()
             position=self.qrz_positions.get(call) if self.use_qrz_positions else None
-            return (position['lon'],position['lat']) if position else grid_location(value(record,'GRIDSQUARE'))
+            return station_details(record,position)['location']
         def paintEvent(self,event):
             if not hasattr(self,'center'): return
             p=QPainter(self); p.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -143,7 +144,9 @@ def detailed_map_class(base):
                 loc=self.station_location(r)
                 if loc:
                     profile=self.qrz_positions.get(value(r,'CALL').strip().upper()) if self.use_qrz_positions else None
-                    source=('QRZ profile · '+str(profile.get('source','QRZ'))+' · '+profile.get('updated','')[:10]) if profile else ('Grid centre · '+value(r,'GRIDSQUARE'))
+                    details=station_details(r,profile)
+                    source=('QRZ profile · '+details['grid']+' · '+str(details['source'])+' · '+profile.get('updated','')[:10]) if details['qrz_location'] else ('Grid centre · '+details['grid'])
+                    if details['name']:source=details['name']+' · '+source
                     groups.setdefault(loc,[]).append(value(r,'CALL')+' · '+source)
                     groups[loc][-1]+=f' · {loc[1]:.5f}, {loc[0]:.5f}'
             for loc,calls in groups.items():

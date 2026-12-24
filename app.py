@@ -17,6 +17,7 @@ from qrz import QrzClient,QrzDialog
 from qrz_upload import QrzUploader,QrzUploadDialog
 from qrz_auto import UploadLedger,AutoUpload
 from qrz_resume import UploadPreferences
+from qrz_data import station_details, export_records
 from drafts import DraftStore
 from editing import logger_running
 from core import parse_adi
@@ -32,6 +33,7 @@ class Table(QAbstractTableModel):
         self.records = []
         self.changed_cells = {}
         self.qrz_status_provider=lambda record:{}
+        self.profile_provider=lambda record:{}
         self.column, self.order = 0, Qt.SortOrder.DescendingOrder
     def rowCount(self, parent=QModelIndex()): return 0 if parent.isValid() else len(self.records)
     def columnCount(self, parent=QModelIndex()): return 0 if parent.isValid() else len(COLUMNS)
@@ -54,8 +56,16 @@ class Table(QAbstractTableModel):
             if role == Qt.ItemDataRole.BackgroundRole: return QColor('#fff0b3')
             if role == Qt.ItemDataRole.ForegroundRole: return QColor('#382f13')
             if role == Qt.ItemDataRole.ToolTipRole: return 'Temporary correction · not yet saved to the original log'
+        if index.isValid() and role == Qt.ItemDataRole.ToolTipRole and COLUMNS[index.column()][1] in ('NAME','GRIDSQUARE'):
+            record=self.records[index.row()];key=COLUMNS[index.column()][1]
+            details=station_details(record,self.profile_provider(record))
+            displayed=details['name' if key=='NAME' else 'grid']
+            if displayed and displayed!=value(record,key):
+                return 'QRZ profile · '+displayed+(' · ADI export uses 4 characters' if key=='GRIDSQUARE' else '')
         if index.isValid() and role == Qt.ItemDataRole.DisplayRole:
-            v = value(self.records[index.row()], COLUMNS[index.column()][1])
+            record=self.records[index.row()];key=COLUMNS[index.column()][1]
+            details=station_details(record,self.profile_provider(record)) if key in ('NAME','GRIDSQUARE') else {}
+            v = details.get('name' if key=='NAME' else 'grid',value(record,key))
             if index.column() == 0 and len(v) == 8: return f'{v[:4]}-{v[4:6]}-{v[6:]}'
             if index.column() == 1 and len(v) >= 4: return ':'.join([v[:2], v[2:4]] + ([v[4:6]] if len(v) == 6 else []))
             return v
@@ -68,7 +78,7 @@ class Table(QAbstractTableModel):
     def _sort(self):
         key = COLUMNS[self.column][1]
         def sortkey(r):
-            v = self.qrz_status_provider(r).get('status','') if key=='_QRZ_STATUS' else value(r, key)
+            v = self.qrz_status_provider(r).get('status','') if key=='_QRZ_STATUS' else (station_details(r,self.profile_provider(r))['name' if key=='NAME' else 'grid'] if key in ('NAME','GRIDSQUARE') else value(r, key))
             if key == 'FREQ':
                 try: return float(v)
                 except ValueError: return -1
@@ -309,6 +319,7 @@ class Window(QMainWindow):
         if hasattr(self,'status'):self.status.setText(message)
     def refresh_qrz(self):
         self.map.qrz_positions=self.qrz.positions
+        self.model.profile_provider=lambda record:self.qrz.positions.get(value(record,'CALL').strip().upper(),{}) if self.settings.value('qrz/enabled',True,type=bool) else {}
         self.map.use_qrz_positions=self.settings.value('qrz/enabled',True,type=bool)
         self.map.update()
         if hasattr(self,'summary'):self.refresh()
@@ -448,7 +459,8 @@ class Window(QMainWindow):
         if self.reader and Path(path).resolve() == self.reader.path.resolve():
             QMessageBox.warning(self, 'Protected live log', 'Choose a different file. The monitored WSJT-X log cannot be overwritten.'); return
         try:
-            Path(path).write_text(export_adi(self.model.records), encoding='utf-8')
+            profiles=self.qrz.positions if self.settings.value('qrz/enabled',True,type=bool) else {}
+            Path(path).write_text(export_adi(export_records(self.model.records,profiles)), encoding='utf-8')
             self.status.setText(f'Exported {len(self.visible):,} QSOs to {path}')
         except OSError as e: QMessageBox.critical(self, 'Export failed', str(e))
 

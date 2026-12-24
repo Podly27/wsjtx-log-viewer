@@ -22,9 +22,9 @@ English desktop viewer for Windows, Linux and macOS. Reads your **live `wsjtx_lo
 - Detailed OpenStreetMap tiles with local HTTP cache, zoom to street level, and an Offline Natural Earth fallback. Online tiles require internet.
 - Proportional world map with mouse-wheel zoom, +/− buttons, drag-to-pan and Reset, plus an on/off switch and callsign tooltips. Positions use Maidenhead grid centres; QSOs without valid grids remain in the table.
 - Right-click QSO editing with temporary corrections, pale yellow cells and confirmation before overwriting the original log.
-- QRZ.com XML lookups for cached station profile coordinates, configured from **QRZ.com…**.
+- QRZ.com XML lookups for cached station names, 6/8-character locators and profile coordinates, configured from **QRZ.com…**.
 - Manual or opt-in automatic QRZ Logbook uploads, with persistent per-QSO upload status in the **QRZ** column.
-- Export the current filtered/sorted snapshot as ADI, preserving all original fields and type indicators, including unknown application fields.
+- Export the current filtered/sorted snapshot as ADI, preserving original fields and type indicators, including unknown application fields; fills missing names/locators from QRZ when enabled and exports locators at 4 characters.
 - Remembers the log path and map preference. Detects appends, truncations and file replacements. If the file temporarily disappears or cannot be read, keeps the last successful snapshot and retries.
 
 ## Run
@@ -61,16 +61,18 @@ When WSJT-X closes, the viewer asks whether to save the corrections and overwrit
 
 If an edited source QSO changes or disappears, the viewer retains the temporary correction and reports a conflict. Export and overwrite are paused until the conflict is resolved or the temporary edits are discarded.
 
-## QRZ.com locations
+## QRZ.com names and locations
 
 1. Click **QRZ.com…** and enter your QRZ username and password.
 2. Click **Test login**. Full coordinates require appropriate QRZ XML subscription access.
 3. Choose **Filtered stations** or **Selected stations**. For the latter, select the QSO rows in the table first.
-4. Click **Download positions**. Duplicate callsigns are queried once and cached positions are skipped unless **Refresh locations already downloaded** is checked.
+4. Click **Download station details** to fetch names, locators and coordinates. Duplicate callsigns are queried once; downloaded profiles are skipped unless **Refresh station details already downloaded** is checked. Older coordinate-only caches are refreshed automatically on the next download.
 
-Use **Stop** to cancel a download while keeping the positions already received. **Use QRZ coordinates on the map** switches between QRZ locations and the original grid-based positions. Password and session key stay in memory and are never saved to settings or the position cache; re-enter the password after restarting the app.
+Use **Stop** to cancel a download while keeping the details already received. **Use QRZ names and locators in the viewer** controls the QRZ enrichment in the table, map and filtered ADI export. Password and session key stay in memory and are never saved to settings or the position cache; re-enter the password after restarting the app.
 
-Downloaded coordinates are cached locally and can be refreshed or disabled. The map prefers QRZ coordinates when enabled, falling back to Maidenhead grid centres. Hover a station to see the source and download date. QRZ profile coordinates can differ from a portable or historical QSO location; country-centre responses are ignored. QSO records and ADI exports are not modified by QRZ lookups. [QRZ XML API documentation](https://www.qrz.com/docs/xml/current_spec.html).
+Downloaded names, locators and coordinates are cached locally. Existing QSO names take priority; missing names use the QRZ profile name. The table and map use a 6- or 8-character locator when available. An 8-character cell can be calculated from user-supplied QRZ coordinates; a locator-only response retains its supplied precision. Postal-code, state and country-centre locations are excluded. A valid QSO locator takes priority if QRZ points to a different cell; compatible finer QRZ details refine it. QSOs without a locator can use the QRZ profile location. Hover a station to see its name, location source and download date.
+
+**ADI export always uses 4-character GRIDSQUARE values**, including when the QSO or QRZ has a longer locator. Missing names and locators are filled from cached QRZ details when enabled. Other fields and type indicators are retained. The watched WSJT-X log, temporary corrections and QRZ upload receipts are unchanged by profile downloads. [QRZ XML API documentation](https://docs.qrz.com/development/xml-spec/).
 
 ## Upload to QRZ Logbook
 
@@ -110,7 +112,7 @@ Builds must run on their target OS. Output is `dist/WSJTX-Log-Viewer/` (Windows/
 
 ## GitHub downloads
 
-**v0.2.1** includes OpenStreetMap, QSO editing, QRZ.com lookups, manual and automatic uploads, secure API key storage and automatic upload restoration. See the [release notes](docs/releases/v0.2.1.md).
+**v0.2.2** includes OpenStreetMap, QSO editing, QRZ.com lookups, manual and automatic uploads, secure API key storage and automatic upload restoration. See the [release notes](docs/releases/v0.2.2.md).
 
 Download portable apps from [GitHub Releases](https://github.com/Podly27/wsjtx-log-viewer/releases/latest): Windows x64, Linux x64, macOS Intel and Apple Silicon. Release archives appear after all platform builds and tests succeed.
 

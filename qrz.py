@@ -11,6 +11,7 @@ from PySide6.QtNetwork import QNetworkAccessManager, QNetworkRequest, QNetworkRe
 from PySide6.QtWidgets import (QDialog,QVBoxLayout,QFormLayout,QLineEdit,QLabel,QPushButton,
     QHBoxLayout,QComboBox,QCheckBox,QDialogButtonBox)
 from drafts import atomic_write
+from qrz_data import profile_from_response, PROFILE_SCHEMA
 
 ENDPOINT='https://xmldata.qrz.com/xml/current/'
 
@@ -53,8 +54,12 @@ class QrzClient(QObject):
                 loaded=json.loads(self.path.read_text())
                 for call,position in loaded.items():
                     if not re.fullmatch(r'[A-Z0-9/]+',call):continue
-                    if position_from_response({'Callsign':dict(position,call=call)},call):self.positions[call]=position
-        except (OSError,ValueError,TypeError,AttributeError):self.cache_error='QRZ location cache could not be read.'
+                    if not isinstance(position,dict):continue
+                    normalized=profile_from_response({'Callsign':dict(position,call=call,geoloc=position.get('source','QRZ profile'),name_fmt=position.get('name',''))},call)
+                    if normalized:
+                        normalized['schema']=position.get('schema',1);normalized['updated']=position.get('updated','')
+                        self.positions[call]=normalized
+        except (OSError,ValueError,TypeError,AttributeError):self.cache_error='QRZ station cache could not be read.'
     def credentials(self,username,password):
         if (username,password)!=(self.username,self.password):self.key=''
         self.username,self.password=username,password
@@ -63,7 +68,7 @@ class QrzClient(QObject):
         if not self.username or not self.password:
             self.status.emit('Enter your QRZ username and password.');return
         self.queue=list(dict.fromkeys(c.upper().strip() for c in calls if re.fullmatch(r'[A-Za-z0-9/]+',c.strip())))
-        if not refresh:self.queue=[c for c in self.queue if c not in self.positions]
+        if not refresh:self.queue=[c for c in self.queue if self.positions.get(c,{}).get('schema')!=PROFILE_SCHEMA]
         self.total=len(self.queue);self.done=self.found=0;self.current='';self.relogged=False
         self.generation+=1;self.busy=True;self.busy_changed.emit(True)
         if self.key:self.next_call()
@@ -110,7 +115,7 @@ class QrzClient(QObject):
     def next_call(self):
         if not self.busy:return
         if not self.queue:
-            self.finish(f'QRZ complete: {self.found} positions downloaded, {self.done-self.found} unavailable.');return
+            self.finish(f'QRZ complete: {self.found} station profiles downloaded, {self.done-self.found} unavailable.');return
         self.current=self.queue.pop(0);self.relogged=False;self.lookup()
     def lookup(self):
         self.status.emit(f'QRZ {self.done+1}/{self.total} · {self.current}')
@@ -121,12 +126,13 @@ class QrzClient(QObject):
             if not self.relogged:self.relogged=True;self.key='';self.login();return
             self.finish(self.clean(session.get('Error') or 'QRZ session expired. Sign in again.'));return
         self.key=session['Key']
-        position=position_from_response(data,self.current)
+        position=profile_from_response(data,self.current)
+        if position:position['updated']=datetime.now(timezone.utc).isoformat()
         if position:
             self.positions[self.current]=position
             try:atomic_write(self.path,json.dumps(self.positions).encode())
             except OSError:
-                self.finish('Position received, but the QRZ cache could not be saved.');self.changed.emit();return
+                self.finish('Station details received, but the QRZ cache could not be saved.');self.changed.emit();return
             self.found+=1;self.changed.emit()
         self.done+=1;self.current=''
         notice=session.get('Error') or session.get('Message')
@@ -138,26 +144,26 @@ class QrzClient(QObject):
     def cancel(self):
         self.generation+=1;self.timer.stop()
         if self.reply:self.reply.abort();self.reply=None
-        self.finish('QRZ download stopped. Downloaded positions were kept.')
+        self.finish('QRZ download stopped. Downloaded station details were kept.')
 
 
 class QrzDialog(QDialog):
     def __init__(self,parent,client,settings,calls):
         super().__init__(parent);self.client=client;self.settings=settings;self.calls=calls
-        self.setWindowTitle('QRZ.com · configuration and locations');self.resize(510,400)
+        self.setWindowTitle('QRZ.com · configuration and station details');self.resize(510,400)
         layout=QVBoxLayout(self);form=QFormLayout()
         self.username=QLineEdit(client.username or settings.value('qrz/username',''))
         self.password=QLineEdit(client.password);self.password.setEchoMode(QLineEdit.EchoMode.Password)
         form.addRow('QRZ username',self.username);form.addRow('Password',self.password)
         self.scope=QComboBox();self.scope.addItems(['Filtered stations','Selected stations'])
-        form.addRow('Download locations for',self.scope);layout.addLayout(form)
-        self.enabled=QCheckBox('Use QRZ coordinates on the map');self.enabled.setChecked(settings.value('qrz/enabled',True,type=bool));layout.addWidget(self.enabled)
-        self.refresh=QCheckBox('Refresh locations already downloaded');layout.addWidget(self.refresh)
-        note=QLabel('QRZ XML access is required for full location data. Password is kept only until this app closes. QRZ profile coordinates may differ from the location of a historical or portable QSO. Logs are not modified.');note.setWordWrap(True);layout.addWidget(note)
-        row=QHBoxLayout();self.test=QPushButton('Test login');self.download=QPushButton('Download positions');self.stop=QPushButton('Stop')
+        form.addRow('Download details for',self.scope);layout.addLayout(form)
+        self.enabled=QCheckBox('Use QRZ names and locators in the viewer');self.enabled.setChecked(settings.value('qrz/enabled',True,type=bool));layout.addWidget(self.enabled)
+        self.refresh=QCheckBox('Refresh station details already downloaded');layout.addWidget(self.refresh)
+        note=QLabel('Download station names and 6/8-character locators for the table and map. Missing QSO locators use QRZ data; a different QSO locator takes priority. ADI exports use 4-character locators. QRZ XML access is required. Password is kept only until this app closes.');note.setWordWrap(True);layout.addWidget(note)
+        row=QHBoxLayout();self.test=QPushButton('Test login');self.download=QPushButton('Download station details');self.stop=QPushButton('Stop')
         for button in (self.test,self.download,self.stop):row.addWidget(button)
         layout.addLayout(row)
-        self.label=QLabel(client.cache_error or f'{len(client.positions)} QRZ positions cached.');self.label.setTextFormat(Qt.TextFormat.PlainText);self.label.setWordWrap(True);layout.addWidget(self.label)
+        self.label=QLabel(client.cache_error or f'{len(client.positions)} QRZ station profiles cached.');self.label.setTextFormat(Qt.TextFormat.PlainText);self.label.setWordWrap(True);layout.addWidget(self.label)
         close=QDialogButtonBox(QDialogButtonBox.StandardButton.Close);close.rejected.connect(self.accept);layout.addWidget(close)
         self.test.clicked.connect(self.test_login);self.download.clicked.connect(self.download_positions);self.stop.clicked.connect(client.cancel)
         self.enabled.toggled.connect(self.save_preferences)
