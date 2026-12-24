@@ -5,10 +5,29 @@ on:
     tags: ['v*']
   pull_request:
   workflow_dispatch:
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 permissions:
   contents: read
 jobs:
+  test:
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/'))
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install -r requirements.txt
+      - run: sudo apt-get update && sudo apt-get install -y libegl1 libopengl0 libxkbcommon0
+      - run: python -m unittest discover -s tests -v
+        env:
+          QT_QPA_PLATFORM: offscreen
   build:
+    if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -19,7 +38,7 @@ jobs:
             platform: linux-x64
           - os: macos-26-intel
             platform: macos-x64
-          - os: macos-26
+          - os: macos-latest
             platform: macos-arm64
     runs-on: ${{ matrix.os }}
     steps:
@@ -33,6 +52,13 @@ jobs:
       - run: python -m unittest discover -s tests -v
         env:
           QT_QPA_PLATFORM: offscreen
+      - name: Verify native macOS architecture
+        if: runner.os == 'macOS'
+        shell: python
+        run: |
+          import platform
+          expected = 'arm64' if '${{ matrix.platform }}' == 'macos-arm64' else 'x86_64'
+          assert platform.machine() == expected, (platform.machine(), expected)
       - run: python build.py
       - name: Package portable app
         shell: python
@@ -68,6 +94,7 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: write
     steps:
