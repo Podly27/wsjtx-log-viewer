@@ -17,6 +17,7 @@ from qrz import QrzClient,QrzDialog
 from qrz_upload import QrzUploader,QrzUploadDialog
 from qrz_auto import UploadLedger,AutoUpload
 from qrz_resume import UploadPreferences
+from qrz_enrichment import UploadEnrichment
 from qrz_data import station_details, export_records
 from drafts import DraftStore
 from editing import logger_running
@@ -263,6 +264,8 @@ class Window(QMainWindow):
         self._close_after_upload=False;self.qrz_uploader.finished.connect(self.finish_upload_before_close)
         self.table.horizontalHeader().setSectionResizeMode(len(COLUMNS)-1,QHeaderView.ResizeMode.ResizeToContents)
         self.qrz=QrzClient(Path(qrz_directory)/'positions.json',self);self.qrz.changed.connect(self.refresh_qrz)
+        self.enrichment=UploadEnrichment(self.qrz,self.qrz_uploader,self.settings,self)
+        self.enrichment.notice.connect(self.show_lookup_status)
         self.refresh_qrz()
         self.status = QLabel('Live monitoring · checks every second · all dates in UTC')
         self.status.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
@@ -293,7 +296,7 @@ class Window(QMainWindow):
                 rows=[self.model.records[index.row()] for index in self.table.selectionModel().selectedRows()]
             else:rows=self.model.records
             return [value(r,'CALL').upper().strip() for r in rows if value(r,'CALL')]
-        dialog=QrzDialog(self,self.qrz,self.settings,calls)
+        dialog=QrzDialog(self,self.qrz,self.settings,calls,self.enrichment)
         dialog.exec();dialog.deleteLater()
     def upload_qrz(self):
         def rows(selected):
@@ -305,6 +308,10 @@ class Window(QMainWindow):
             return [dict(record) for record in records]
         dialog=QrzUploadDialog(self,self.qrz_uploader,self.settings,rows,self.auto_upload,self.upload_preferences)
         dialog.exec();dialog.deleteLater()
+    def show_lookup_status(self,message):
+        self.qrz_button.setToolTip(message)
+        pending=len(self.enrichment.pending)
+        self.qrz_button.setText(f'QRZ.com · {pending} pending…' if pending else 'QRZ.com…')
     def auto_upload_source(self):
         corrected=self.corrected_records()
         return (str(self.reader.path.resolve()) if self.reader else '',self.records,corrected,bool(self.drafts and self.drafts.conflicts))

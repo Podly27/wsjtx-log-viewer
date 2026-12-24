@@ -39,6 +39,10 @@ def position_from_response(data, requested):
 
 class QrzClient(QObject):
     changed=Signal()
+    profile_received=Signal(str)
+    credentials_changed=Signal()
+    preferences_changed=Signal()
+    stopped=Signal()
     status=Signal(str)
     busy_changed=Signal(bool)
     def __init__(self,path,parent=None):
@@ -61,8 +65,10 @@ class QrzClient(QObject):
                         self.positions[call]=normalized
         except (OSError,ValueError,TypeError,AttributeError):self.cache_error='QRZ station cache could not be read.'
     def credentials(self,username,password):
-        if (username,password)!=(self.username,self.password):self.key=''
+        changed=(username,password)!=(self.username,self.password)
+        if changed:self.key=''
         self.username,self.password=username,password
+        if changed:self.credentials_changed.emit()
     def start(self,calls,refresh=False):
         if self.busy:return
         if not self.username or not self.password:
@@ -133,7 +139,7 @@ class QrzClient(QObject):
             try:atomic_write(self.path,json.dumps(self.positions).encode())
             except OSError:
                 self.finish('Station details received, but the QRZ cache could not be saved.');self.changed.emit();return
-            self.found+=1;self.changed.emit()
+            self.found+=1;self.profile_received.emit(self.current);self.changed.emit()
         self.done+=1;self.current=''
         notice=session.get('Error') or session.get('Message')
         if notice:self.status.emit(self.clean(notice))
@@ -142,15 +148,16 @@ class QrzClient(QObject):
         self.timer.stop();self.busy=False;self.queue=[];self.current=''
         self.busy_changed.emit(False);self.status.emit(message)
     def cancel(self):
+        self.stopped.emit()
         self.generation+=1;self.timer.stop()
         if self.reply:self.reply.abort();self.reply=None
         self.finish('QRZ download stopped. Downloaded station details were kept.')
 
 
 class QrzDialog(QDialog):
-    def __init__(self,parent,client,settings,calls):
+    def __init__(self,parent,client,settings,calls,enrichment=None):
         super().__init__(parent);self.client=client;self.settings=settings;self.calls=calls
-        self.setWindowTitle('QRZ.com · configuration and station details');self.resize(510,400)
+        self.setWindowTitle('QRZ.com · configuration and station details');self.resize(600,460)
         layout=QVBoxLayout(self);form=QFormLayout()
         self.username=QLineEdit(client.username or settings.value('qrz/username',''))
         self.password=QLineEdit(client.password);self.password.setEchoMode(QLineEdit.EchoMode.Password)
@@ -158,19 +165,26 @@ class QrzDialog(QDialog):
         self.scope=QComboBox();self.scope.addItems(['Filtered stations','Selected stations'])
         form.addRow('Download details for',self.scope);layout.addLayout(form)
         self.enabled=QCheckBox('Use QRZ names and locators in the viewer');self.enabled.setChecked(settings.value('qrz/enabled',True,type=bool));layout.addWidget(self.enabled)
+        self.after_upload=QCheckBox('Refresh names and locators automatically after QSO upload')
+        self.after_upload.setChecked(settings.value('qrz/refresh_after_upload',True,type=bool));layout.addWidget(self.after_upload)
+        self.after_upload.toggled.connect(self.save_preferences)
         self.refresh=QCheckBox('Refresh station details already downloaded');layout.addWidget(self.refresh)
-        note=QLabel('Download station names and 6/8-character locators for the table and map. Missing QSO locators use QRZ data; a different QSO locator takes priority. ADI exports use 4-character locators. QRZ XML access is required. Password is kept only until this app closes.');note.setWordWrap(True);layout.addWidget(note)
+        note=QLabel('Download station names and 6/8-character locators for the table and map. Missing QSO locators use QRZ data; a different QSO locator takes priority. ADI exports use 4-character locators. QRZ XML access is required. Automatic refresh runs after confirmed uploads and duplicates, using this XML login. The Logbook API key is separate. Password is kept only until this app closes.');note.setWordWrap(True);layout.addWidget(note)
         row=QHBoxLayout();self.test=QPushButton('Test login');self.download=QPushButton('Download station details');self.stop=QPushButton('Stop')
         for button in (self.test,self.download,self.stop):row.addWidget(button)
         layout.addLayout(row)
-        self.label=QLabel(client.cache_error or f'{len(client.positions)} QRZ station profiles cached.');self.label.setTextFormat(Qt.TextFormat.PlainText);self.label.setWordWrap(True);layout.addWidget(self.label)
+        self.label=QLabel(client.cache_error or (enrichment.message if enrichment else '') or f'{len(client.positions)} QRZ station profiles cached.');self.label.setTextFormat(Qt.TextFormat.PlainText);self.label.setWordWrap(True);layout.addWidget(self.label)
         close=QDialogButtonBox(QDialogButtonBox.StandardButton.Close);close.rejected.connect(self.accept);layout.addWidget(close)
         self.test.clicked.connect(self.test_login);self.download.clicked.connect(self.download_positions);self.stop.clicked.connect(client.cancel)
         self.enabled.toggled.connect(self.save_preferences)
+        if enrichment:enrichment.notice.connect(self.label.setText)
         client.status.connect(self.label.setText);client.busy_changed.connect(self.set_busy);self.set_busy(client.busy)
     def save_preferences(self):
         self.settings.setValue('qrz/username',self.username.text().strip());self.settings.setValue('qrz/enabled',self.enabled.isChecked())
+        was_enabled=self.settings.value('qrz/refresh_after_upload',True,type=bool)
+        self.settings.setValue('qrz/refresh_after_upload',self.after_upload.isChecked())
         self.client.changed.emit()
+        if was_enabled!=self.after_upload.isChecked():self.client.preferences_changed.emit()
     def configure(self):
         self.save_preferences();self.client.credentials(self.username.text().strip(),self.password.text())
     def test_login(self):self.configure();self.client.test_login()

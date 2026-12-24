@@ -74,6 +74,14 @@ Downloaded names, locators and coordinates are cached locally. Existing QSO name
 
 **ADI export always uses 4-character GRIDSQUARE values**, including when the QSO or QRZ has a longer locator. Missing names and locators are filled from cached QRZ details when enabled. Other fields and type indicators are retained. The watched WSJT-X log, temporary corrections and QRZ upload receipts are unchanged by profile downloads. [QRZ XML API documentation](https://docs.qrz.com/development/xml-spec/).
 
+### Automatic profile refresh after upload
+
+**Refresh names and locators automatically after QSO upload** in **QRZ.com…** is enabled by default. After a confirmed manual or automatic Logbook upload (including a reported duplicate), the station is queued for a fresh XML lookup, even if its profile is already cached. Repeated callsigns are combined. Existing manual lookups finish first. The table, map and filtered ADI export receive the downloaded name and locator; the original WSJT-X log and the confirmed upload checkmark stay unchanged.
+
+Enter your **QRZ XML username and password** in **QRZ.com…**. The Logbook API key cannot perform XML profile lookups. The XML password remains session-only and must be entered again after restarting. Until then, the button shows the number of pending profile refreshes. The pending queue survives restart and resumes when XML credentials are entered. Disabling automatic refresh retains the queue for later. Lookup failures pause profile refreshes without retrying the QSO upload; a new confirmed upload, changed XML credentials, or toggling the refresh option off/on retries the pending lookups. You can also download the station details manually. **Stop** pauses profile refreshes.
+
+Names and 6/8-character locators are used when available; the QSO location still takes priority over an incompatible profile location. ADI exports retain the four-character locator rule.
+
 ## Upload to QRZ Logbook
 
 1. Click **Upload to QRZ…**.
@@ -112,7 +120,7 @@ Builds must run on their target OS. Output is `dist/WSJTX-Log-Viewer/` (Windows/
 
 ## GitHub downloads
 
-**v0.2.2** includes OpenStreetMap, QSO editing, QRZ.com lookups, manual and automatic uploads, secure API key storage and automatic upload restoration. See the [release notes](docs/releases/v0.2.2.md).
+**v0.2.3** includes OpenStreetMap, QSO editing, QRZ.com lookups, manual and automatic uploads, secure API key storage and automatic upload restoration. See the [release notes](docs/releases/v0.2.3.md).
 
 Download portable apps from [GitHub Releases](https://github.com/Podly27/wsjtx-log-viewer/releases/latest): Windows x64, Linux x64, macOS Intel and Apple Silicon. Release archives appear after all platform builds and tests succeed.
 
