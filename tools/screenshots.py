@@ -23,6 +23,7 @@ def main():
         folder = Path(directory)
         os.environ['WSJTX_VIEWER_DRAFT_DIR'] = str(folder / 'drafts')
         os.environ['WSJTX_VIEWER_CACHE_DIR'] = str(folder / 'cache')
+        os.environ['WSJTX_VIEWER_QRZ_DIR'] = str(folder / 'qrz')
         log = folder / 'wsjtx_log.adi'
         log.write_text('<ADIF_VER:5>3.1.0 <EOH>\n', encoding='ascii')
         settings = QSettings(str(folder / 'settings.ini'), QSettings.Format.IniFormat)

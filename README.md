@@ -1,6 +1,6 @@
 # WSJT-X Log Viewer
 
-English desktop viewer for Windows, Linux and macOS. Reads your **live `wsjtx_log.adi` directly**, checks changes every second, and reloads complete QSOs automatically. No import database or upload. Viewing never changes your source log. QSO edits are stored in a separate temporary file and highlighted pale yellow. The original is overwritten only after confirmation with WSJT-X closed; a backup is created.
+English desktop viewer for Windows, Linux and macOS. Reads your **live `wsjtx_log.adi` directly**, checks changes every second, and reloads complete QSOs automatically. The log is read directly without a separate import database. Viewing never changes your source log. QSO edits are stored in a separate temporary file and highlighted pale yellow. The original is overwritten only after confirmation with WSJT-X closed; a backup is created.
 
 ## Screenshots
 
