@@ -40,7 +40,8 @@ def qso_date(record):
     except ValueError:
         return None
 
-def filtered(records, period='All', band='All bands', now=None):
+def filtered(records, period='All', band='All bands', now=None, callsign=''):
+    callsign = callsign.strip().upper()
     today = (now or datetime.now(timezone.utc)).date()
     start = None
     if period == 'Today':
@@ -56,7 +57,8 @@ def filtered(records, period='All', band='All bands', now=None):
         else:
             year -= 1
         start = today.replace(year=year, month=month, day=min(today.day, calendar.monthrange(year, month)[1]))
-    return [r for r in records if (band == 'All bands' or value(r, 'BAND').lower() == band.lower())
+    return [r for r in records if (not callsign or callsign in value(r,'CALL').upper())
+            and (band == 'All bands' or value(r, 'BAND').lower() == band.lower())
             and (start is None or (qso_date(r) is not None and start <= qso_date(r) <= today))]
 
 def export_adi(records):

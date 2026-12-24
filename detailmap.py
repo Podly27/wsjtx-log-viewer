@@ -10,6 +10,7 @@ from PySide6.QtNetwork import QNetworkAccessManager, QNetworkRequest, QNetworkDi
 from PySide6.QtWidgets import QComboBox, QLabel
 from core import value, grid_location
 from qrz_data import station_details
+from bands import normalized_band, band_color, band_sort_key, band_label
 
 MAX_LAT = 85.05112878
 
@@ -114,6 +115,45 @@ def detailed_map_class(base):
             call=value(record,'CALL').strip().upper()
             position=self.qrz_positions.get(call) if self.use_qrz_positions else None
             return station_details(record,position)['location']
+        def marker_groups(self):
+            groups={}
+            for record in self.points:
+                loc=self.station_location(record)
+                if loc:
+                    profile=self.qrz_positions.get(value(record,'CALL').strip().upper()) if self.use_qrz_positions else None
+                    details=station_details(record,profile)
+                    source=('QRZ profile · '+details['grid']+' · '+str(details['source'])+' · '+profile.get('updated','')[:10]) if details['qrz_location'] else ('Grid centre · '+details['grid'])
+                    if details['name']:source=details['name']+' · '+source
+                    band=normalized_band(value(record,'BAND'))
+                    text=value(record,'CALL')+' · '+band_label(band)+' · '+source+f' · {loc[1]:.5f}, {loc[0]:.5f}'
+                    groups.setdefault(loc,{}).setdefault(band,[]).append(text)
+            return groups
+        def band_legend(self,groups=None):
+            groups=self.marker_groups() if groups is None else groups
+            bands={band for by_band in groups.values() for band in by_band}
+            return [(band_label(band),band_color(band)) for band in sorted(bands,key=band_sort_key)]
+        def draw_band_legend(self,painter,groups):
+            entries=self.band_legend(groups)
+            if not entries:return
+            painter.save()
+            wanted=sum(painter.fontMetrics().horizontalAdvance(label)+30 for label,color in entries)+20
+            available=max(80,min(wanted,500,self.width()-16));x=10;y=22;chips=[]
+            for label,color in entries:
+                width=painter.fontMetrics().horizontalAdvance(label)+30
+                if x+width>available and x>10:x=10;y+=22
+                chips.append((x,y,label,color));x+=width
+            height=y+20
+            bottom=self.attribution.height()+10 if self.source.currentText()=='OpenStreetMap' else 6
+            left=max(8,self.width()-available-8);top=max(48,self.height()-bottom-height)
+            background=QColor(self.colors['base']);background.setAlpha(240)
+            painter.setBrush(background);painter.setPen(QPen(QColor(self.colors['border']),1))
+            painter.drawRoundedRect(QRectF(left,top,available,height),5,5)
+            painter.setPen(QColor(self.colors['text']));painter.drawText(left+10,top+15,'Bands')
+            for x,y,label,color in chips:
+                painter.setPen(QPen(QColor(self.colors['text']),.5));painter.setBrush(QColor(color))
+                painter.drawEllipse(QRectF(left+x,top+y+1,10,10))
+                painter.setPen(QColor(self.colors['text']));painter.drawText(left+x+15,top+y+11,label)
+            painter.restore()
         def paintEvent(self,event):
             if not hasattr(self,'center'): return
             p=QPainter(self); p.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -138,19 +178,21 @@ def detailed_map_class(base):
                         box=QRectF(rect.center().x()-19,rect.center().y()-8,38,16)
                         p.fillRect(box,QColor(255,255,255,215));p.setPen(QColor('#233644'));p.drawText(box,Qt.AlignmentFlag.AlignCenter,label)
             self.hit=[]
-            p.setPen(QPen(QColor('#ffffff'),1.5));p.setBrush(QColor('#b11932'))
-            groups={}
-            for r in self.points:
-                loc=self.station_location(r)
-                if loc:
-                    profile=self.qrz_positions.get(value(r,'CALL').strip().upper()) if self.use_qrz_positions else None
-                    details=station_details(r,profile)
-                    source=('QRZ profile · '+details['grid']+' · '+str(details['source'])+' · '+profile.get('updated','')[:10]) if details['qrz_location'] else ('Grid centre · '+details['grid'])
-                    if details['name']:source=details['name']+' · '+source
-                    groups.setdefault(loc,[]).append(value(r,'CALL')+' · '+source)
-                    groups[loc][-1]+=f' · {loc[1]:.5f}, {loc[0]:.5f}'
-            for loc,calls in groups.items():
-                point=self.project(*loc);p.drawEllipse(point,5,5);self.hit.append((point,'\n'.join(calls[:20])))
+            groups=self.marker_groups()
+            for loc,by_band in groups.items():
+                point=self.project(*loc);bands=sorted(by_band,key=band_sort_key)
+                radius=7 if len(bands)>1 else 5
+                circle=QRectF(point.x()-radius,point.y()-radius,2*radius,2*radius)
+                p.setPen(QPen(QColor('#ffffff'),1.3))
+                for i,band in enumerate(bands):
+                    p.setBrush(QColor(band_color(band)))
+                    if len(bands)==1:p.drawEllipse(circle)
+                    else:
+                        start=round(i*5760/len(bands));end=round((i+1)*5760/len(bands))
+                        p.drawPie(circle,start,end-start)
+                calls=[text for band in bands for text in by_band[band]]
+                self.hit.append((point,'\n'.join(calls[:20])))
+            self.draw_band_legend(p,groups)
             if self.tile_error and self.source.currentText()=='OpenStreetMap':
                 p.fillRect(QRectF(8,45,330,24),QColor('#ffffff'));p.setPen(QColor('#172b3a'))
                 p.drawText(14,62,'Map unavailable · retry by panning, or select Offline')

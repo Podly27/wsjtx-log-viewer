@@ -21,6 +21,8 @@ English desktop viewer for Windows, Linux and macOS. Reads your **live `wsjtx_lo
 - An optional Maidenhead grid overlay reveals labelled four-character squares when zoomed in (up to 64×). Station markers remain uncluttered; hover for callsign and locator.
 - Detailed OpenStreetMap tiles with local HTTP cache, zoom to street level, and an Offline Natural Earth fallback. Online tiles require internet.
 - Proportional world map with mouse-wheel zoom, +/− buttons, drag-to-pan and Reset, plus an on/off switch and callsign tooltips. Positions use Maidenhead grid centres; QSOs without valid grids remain in the table.
+- Band-coloured map markers with a legend; overlapping bands share a segmented marker.
+- Case-insensitive partial callsign search, combined with date and band filters for the table, map and filtered ADI export.
 - Right-click QSO editing with temporary corrections, pale yellow cells and confirmation before overwriting the original log.
 - QRZ.com XML lookups for cached station names, 6/8-character locators and profile coordinates, configured from **QRZ.com…**.
 - Manual or opt-in automatic QRZ Logbook uploads, with persistent per-QSO upload status in the **QRZ** column.
@@ -120,7 +122,7 @@ Builds must run on their target OS. Output is `dist/WSJTX-Log-Viewer/` (Windows/
 
 ## GitHub downloads
 
-**v0.2.3** includes OpenStreetMap, QSO editing, QRZ.com lookups, manual and automatic uploads, secure API key storage and automatic upload restoration. See the [release notes](docs/releases/v0.2.3.md).
+**v0.2.4** includes OpenStreetMap, QSO editing, QRZ.com lookups, manual and automatic uploads, secure API key storage and automatic upload restoration. See the [release notes](docs/releases/v0.2.4.md).
 
 Download portable apps from [GitHub Releases](https://github.com/Podly27/wsjtx-log-viewer/releases/latest): Windows x64, Linux x64, macOS Intel and Apple Silicon. Release archives appear after all platform builds and tests succeed.
 
@@ -143,3 +145,9 @@ If you enjoy WSJT-X Log Viewer, you can [buy me a coffee](https://www.buymeacoff
 ### Application updates
 
 The packaged app checks GitHub at startup and every six hours. Use **Help → Check for updates…** to check manually. A newer stable release offers download, SHA-256 verification, installation and restart for your platform. Installation requires write access to the application folder. The previous version is retained in a `.wsjtx-update-*` folder beside the app. Logs, temporary edits, QRZ receipts and settings stay in their existing locations. Active QRZ requests must finish before installation. Source installations link to the release downloads.
+
+### Callsign search and map colours
+
+Use **Callsign → Search callsign…** to filter by any part of a callsign, for example `OK2` or `/P`. Search ignores letter case and combines with the selected period and band. Clear the field with its clear button to show all matching date/band results again. Live log reloads retain the search. Filtered ADI export and manual filtered QRZ uploads use the search results; automatic uploads still process all new QSOs independently of display filters.
+
+Map markers use a fixed colour for each band in both OpenStreetMap and Offline views. The **Bands** legend shows bands with mapped QSOs in the current results. If several bands share a location, the marker is split into coloured sectors. Hover a marker to see callsigns and bands. Unrecognized or missing bands use grey.

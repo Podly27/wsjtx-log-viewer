@@ -8,7 +8,7 @@ from PySide6.QtCore import Qt, QTimer, QSettings, QAbstractTableModel, QModelInd
 from PySide6.QtGui import QColor, QPainter, QPolygonF, QPen, QIcon
 from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QLabel, QPushButton, QComboBox, QCheckBox, QFileDialog, QMessageBox, QTableView,
-    QHeaderView, QSplitter, QButtonGroup, QToolTip, QSizePolicy, QSizeGrip, QMenu, QDialog)
+    QHeaderView, QSplitter, QButtonGroup, QToolTip, QSizePolicy, QSizeGrip, QMenu, QDialog, QLineEdit)
 from themes import apply_theme, COLORS
 from updates import Updates, VERSION
 from detailmap import detailed_map_class
@@ -244,6 +244,12 @@ class Window(QMainWindow):
         self.qrz_button=QPushButton('QRZ.com…');self.qrz_button.clicked.connect(self.configure_qrz);filters.addWidget(self.qrz_button)
         self.upload_qrz_button=QPushButton('Upload to QRZ…');self.upload_qrz_button.clicked.connect(self.upload_qrz);filters.addWidget(self.upload_qrz_button)
         self.map_toggle = QCheckBox('Show station map'); self.map_toggle.setChecked(self.settings.value('map', True, type=bool)); self.map_toggle.toggled.connect(self.toggle_map); filters.addWidget(self.map_toggle); layout.addLayout(filters)
+        search=QHBoxLayout();search.addWidget(QLabel('Callsign'))
+        self.callsign_search=QLineEdit();self.callsign_search.setObjectName('callsignSearch')
+        self.callsign_search.setPlaceholderText('Search callsign…');self.callsign_search.setClearButtonEnabled(True)
+        self.callsign_search.setMaximumWidth(360);self.callsign_search.setAccessibleName('Search callsign')
+        self.callsign_search.setToolTip('Case-insensitive partial callsign search; combines with date and band filters')
+        self.callsign_search.textChanged.connect(self.refresh);search.addWidget(self.callsign_search,1);search.addStretch();layout.addLayout(search)
         self.summary = QLabel(); layout.addWidget(self.summary)
         split = QSplitter(Qt.Orientation.Vertical); layout.addWidget(split, 1)
         self.table = QTableView(); self.model = Table(); self.table.setModel(self.model); self.table.setSortingEnabled(True); self.table.sortByColumn(0, Qt.SortOrder.DescendingOrder); self.table.setAlternatingRowColors(True); self.table.setSelectionBehavior(QTableView.SelectionBehavior.SelectRows); self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch); split.addWidget(self.table)
@@ -446,7 +452,7 @@ class Window(QMainWindow):
         bands=sorted({value(r,'BAND').lower() for r in corrected if value(r,'BAND')})
         if selected_band != 'All bands' and selected_band not in bands: bands.append(selected_band)
         self.band.blockSignals(True);self.band.clear();self.band.addItems(['All bands']+bands);self.band.setCurrentText(selected_band);self.band.blockSignals(False)
-        self.visible = filtered(corrected, period, selected_band)
+        self.visible = filtered(corrected, period, selected_band, callsign=self.callsign_search.text())
         self.model.replace(self.visible,self.changed_cells); self.map.points = self.visible; self.map.update()
         mapped = sum(self.map.station_location(r) is not None for r in self.visible)
         self.summary.setText(f'{len(self.visible):,} / {len(self.records):,} QSOs  ·  {len({value(r, "CALL").upper() for r in self.visible}):,} stations  ·  {mapped:,} QSOs with map location')

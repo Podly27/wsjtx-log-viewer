@@ -46,7 +46,9 @@ def apply_theme(app, mode):
         QPushButton:hover { background: %(hover)s; }
         QPushButton:checked, QPushButton:pressed { color: white; background: %(accent)s; border-color: %(accent)s; }
         QPushButton:disabled { color: %(disabled)s; background: %(disabled_bg)s; }
-        QPushButton:focus, QComboBox:focus { border: 2px solid %(accent)s; }
+        QPushButton:focus, QComboBox:focus, QLineEdit#callsignSearch:focus { border: 2px solid %(accent)s; }
+        QLineEdit#callsignSearch { color: %(text)s; background: %(base)s; padding: 7px;
+            border: 1px solid %(border)s; border-radius: 5px; }
         QComboBox { color: %(text)s; background: %(base)s; padding: 7px; min-width: 80px;
             border: 1px solid %(border)s; border-radius: 5px; }
         QComboBox QAbstractItemView { color: %(text)s; background: %(base)s;
