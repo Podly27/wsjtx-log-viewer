@@ -18,7 +18,7 @@ from PySide6.QtNetwork import QNetworkAccessManager, QNetworkRequest, QNetworkRe
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QApplication, QMessageBox
 
-VERSION = '0.3.3'
+VERSION = '0.3.4'
 REPOSITORY = 'Podly27/wsjtx-log-viewer'
 API = f'https://api.github.com/repos/{REPOSITORY}/releases/latest'
 

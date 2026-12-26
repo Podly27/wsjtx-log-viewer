@@ -19,6 +19,7 @@ English desktop viewer for Windows, Linux and macOS. Reads your **live `wsjtx_lo
 - Today / Last 7 days / Last month / Last year / All and a band selector.
 - Remembers date range, band, callsign search, map zoom and position, map source and grid visibility after restart.
 - Resizable window with a bottom-right resize grip and compact controls.
+- Remembers window size, position and the table/map divider, including when the map is hidden.
 - An optional Maidenhead grid overlay reveals labelled four-character squares when zoomed in (up to 64×). Station markers remain uncluttered; hover for callsign and locator.
 - Detailed OpenStreetMap tiles with local HTTP cache, zoom to street level, and an Offline Natural Earth fallback. Online tiles require internet.
 - Proportional world map with mouse-wheel zoom, +/− buttons, drag-to-pan and Reset, plus an on/off switch and callsign tooltips. Positions use Maidenhead grid centres; QSOs without valid grids remain in the table.
@@ -70,6 +71,8 @@ If an edited source QSO changes or disappears, the viewer retains the temporary 
 The first row contains **Open log…**, **Export ADI…**, the **QRZ.com** menu and appearance. **Edits** appears only while temporary corrections exist. The second row contains the date-range dropdown, band, callsign search, map and live switches, and **UDP…**. Controls wrap in narrow windows. Hover **Open log…** for the monitored path; hover a status for its full text.
 
 The selected date range, band and callsign search are remembered after restart. A saved band remains selected even while the log is unavailable or currently contains no QSOs on that band. The map restores its zoom, geographic centre, map source and grid-square visibility, including when the window size changes. **Reset** replaces the remembered view with the world view. Existing map/live switches and UDP settings continue to be remembered.
+
+Window size, position and the table/map divider are also restored after restart. Hiding the map retains the last visible divider setting. Saved window geometry is adjusted to available screens when a monitor is disconnected.
 
 ## QRZ.com names and locations
 
@@ -140,7 +143,7 @@ Builds must run on their target OS. Output is `dist/WSJTX-Log-Viewer/` (Windows/
 
 ## GitHub downloads
 
-**v0.3.3** remembers the selected filters and map view after restart: date range, band, callsign search, zoom, geographic centre, map source and grid visibility. See the [release notes](docs/releases/v0.3.3.md).
+**v0.3.4** also restores window size, position and the table/map divider after restart, keeping the last visible divider setting when the map is hidden. See the [release notes](docs/releases/v0.3.4.md).
 
 Download portable apps from [GitHub Releases](https://github.com/Podly27/wsjtx-log-viewer/releases/latest): Windows x64, Linux x64, macOS Intel and Apple Silicon. Release archives appear after all platform builds and tests succeed.
 

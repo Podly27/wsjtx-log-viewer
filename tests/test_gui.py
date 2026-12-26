@@ -17,6 +17,37 @@ from core import export_adi
 from test_core import record
 
 class GuiTests(unittest.TestCase):
+    def test_window_geometry_and_splitter_survive_restart_with_hidden_map(self):
+        app=QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as d:
+            path=Path(d)/'settings.ini';settings=QSettings(str(path),QSettings.Format.IniFormat)
+            settings.setValue('path',str(Path(d)/'missing.adi'))
+            def window():
+                w=Window(QSettings(str(path),QSettings.Format.IniFormat));w.timer.stop();w.logger_timer.stop();w.map.source.setCurrentText('Offline');w.show();app.processEvents();return w
+            w=window();w.resize(760,700);w.move(10,40);app.processEvents()
+            w.splitter.setSizes([170,370]);app.processEvents()
+            expected_size=w.size();expected_position=w.pos();sizes=w.splitter.sizes();ratio=sizes[0]/sum(sizes)
+            w.close();app.processEvents()
+            restored=window()
+            self.assertEqual(restored.size(),expected_size)
+            self.assertLessEqual((restored.pos()-expected_position).manhattanLength(),4)
+            sizes=restored.splitter.sizes();self.assertAlmostEqual(sizes[0]/sum(sizes),ratio,delta=.02)
+            restored.map_toggle.setChecked(False);restored.close();app.processEvents()
+            hidden=window();self.assertFalse(hidden.map_toggle.isChecked());self.assertTrue(hidden.map.isHidden())
+            hidden.map_toggle.setChecked(True);app.processEvents()
+            sizes=hidden.splitter.sizes();self.assertAlmostEqual(sizes[0]/sum(sizes),ratio,delta=.02);hidden.close()
+
+    def test_invalid_or_offscreen_saved_window_geometry_is_recoverable(self):
+        from PySide6.QtCore import QByteArray
+        app=QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as d:
+            settings=QSettings(str(Path(d)/'settings.ini'),QSettings.Format.IniFormat)
+            settings.setValue('path',str(Path(d)/'missing.adi'));settings.setValue('window/geometry','broken');settings.setValue('window/splitter',QByteArray(b'broken'))
+            w=Window(settings);w.timer.stop();w.logger_timer.stop();w.map.source.setCurrentText('Offline');w.show();app.processEvents()
+            w.move(50000,50000);app.processEvents();w.close();app.processEvents()
+            restored=Window(settings);restored.timer.stop();restored.logger_timer.stop();restored.map.source.setCurrentText('Offline');restored.show();app.processEvents()
+            self.assertTrue(any(screen.availableGeometry().intersects(restored.frameGeometry()) for screen in app.screens()));restored.close()
+
     def test_filters_and_map_view_survive_restart_resize_reload_and_reset(self):
         import json
         from detailmap import world_point

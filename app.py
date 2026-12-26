@@ -266,11 +266,11 @@ class Window(QMainWindow):
         stats=QHBoxLayout();stats.setSpacing(12)
         self.summary = QLabel();self.summary.setTextFormat(Qt.TextFormat.PlainText);stats.addWidget(self.summary,1)
         self.live_status=QLabel();self.live_status.setTextFormat(Qt.TextFormat.PlainText);self.live_status.setSizePolicy(QSizePolicy.Policy.Ignored,QSizePolicy.Policy.Preferred);self.live_status.hide();stats.addWidget(self.live_status,1);layout.addLayout(stats)
-        split = QSplitter(Qt.Orientation.Vertical); layout.addWidget(split, 1)
+        split = self.splitter = QSplitter(Qt.Orientation.Vertical); layout.addWidget(split, 1)
         self.table = QTableView(); self.model = Table(); self.table.setModel(self.model); self.table.setSortingEnabled(True); self.table.sortByColumn(0, Qt.SortOrder.DescendingOrder); self.table.setAlternatingRowColors(True); self.table.setSelectionBehavior(QTableView.SelectionBehavior.SelectRows); self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch); split.addWidget(self.table)
         self.table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.table.customContextMenuRequested.connect(self.qso_menu)
-        self.map = detailed_map_class(Map)(); split.addWidget(self.map); split.setSizes([420, 260]); self.map.setVisible(self.map_toggle.isChecked())
+        self.map = detailed_map_class(Map)(); split.addWidget(self.map); split.setSizes([420, 260])
         self.map.restore_view(self.settings)
         qrz_directory=os.environ.get('WSJTX_VIEWER_QRZ_DIR',str(Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppLocalDataLocation))/'qrz'))
         self.qrz_uploader=QrzUploader(self)
@@ -319,6 +319,22 @@ class Window(QMainWindow):
         update_action = self.menuBar().addMenu('Help').addAction('Check for updates…')
         update_action.triggered.connect(lambda: self.updates.check(manual=True))
         self.setWindowTitle(f'WSJT-X Log Viewer {VERSION}')
+        self.restore_window_layout()
+        self.map.setVisible(self.map_toggle.isChecked())
+        self.splitter.splitterMoved.connect(self.save_splitter)
+    def restore_window_layout(self):
+        for key,restore in (('window/geometry',self.restoreGeometry),('window/splitter',self.splitter.restoreState)):
+            try:
+                state=self.settings.value(key)
+                if state:restore(state)
+            except (TypeError,ValueError):pass
+        screens=QApplication.screens()
+        if screens and not any(screen.availableGeometry().intersects(self.frameGeometry()) for screen in screens):
+            available=QApplication.primaryScreen().availableGeometry()
+            self.move(available.topLeft())
+    def save_splitter(self,*args):
+        # Hiding the map temporarily gives it zero space; keep the last visible ratio.
+        if self.map_toggle.isChecked():self.settings.setValue('window/splitter',self.splitter.saveState())
     def configure_live(self):
         dialog=LiveDialog(self,self.live_config,self.apply_live);dialog.exec();dialog.deleteLater()
     def toggle_live_only(self,enabled):
@@ -457,6 +473,7 @@ class Window(QMainWindow):
             if box.clickedButton()==cancel or (box.clickedButton()==save and not self.offer_save()):self.upload_preferences.cancel_shutdown();event.ignore();return
         if self.qrz.busy:self.qrz.cancel()
         self.upload_preferences.shutdown()
+        self.settings.setValue('window/geometry',self.saveGeometry());self.save_splitter()
         self.map.save_view();self.settings.sync()
         self.live_receiver.stop()
         event.accept()
@@ -468,6 +485,7 @@ class Window(QMainWindow):
         if self.theme.currentText() == 'System':
             self.change_theme('System')
     def toggle_map(self, checked):
+        if not checked:self.settings.setValue('window/splitter',self.splitter.saveState())
         self.map.setVisible(checked); self.settings.setValue('map', checked)
     def choose(self):
         path, _ = QFileDialog.getOpenFileName(self, 'Choose WSJT-X live log', str(Path.home()), 'ADIF logs (*.adi *.adif);;All files (*)')
