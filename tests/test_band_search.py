@@ -54,7 +54,7 @@ class BandSearchTests(unittest.TestCase):
             with patch.dict(os.environ,{'WSJTX_VIEWER_QRZ_DIR':str(p/'qrz'),'WSJTX_VIEWER_DRAFT_DIR':str(p/'drafts'),'WSJTX_VIEWER_CACHE_DIR':str(p/'map')}):
                 w=Window(settings);w.timer.stop();w.logger_timer.stop();w.map.source.setCurrentText('Offline')
                 w.band.setCurrentText('20m');w.callsign_search.setText('ok2')
-                w.periods.button(0).setChecked(True);w.refresh()
+                w.period.setCurrentText('Today');w.refresh()
                 self.assertEqual(w.model.rowCount(),2);self.assertEqual(len(w.map.points),2)
                 rows.append(record(today,call='OK2NEW'));log.write_text(export_adi(rows));w.poll()
                 self.assertEqual(w.callsign_search.text(),'ok2');self.assertEqual(w.model.rowCount(),3)

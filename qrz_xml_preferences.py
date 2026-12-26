@@ -12,6 +12,7 @@ class XmlPreferences(QObject):
         self.store = store if store is not None else XmlCredentialStore()
         self.saved_login = None
         self.message = ''
+        self.startup_attempted = False
 
     @property
     def remember(self):
@@ -21,8 +22,9 @@ class XmlPreferences(QObject):
         self.message = text; self.notice.emit(text)
 
     def startup(self):
-        if self.client.password or not self.remember or not self.settings.value('qrz/has_saved_xml_login', False, type=bool):
+        if self.startup_attempted or self.client.password or not self.remember or not self.settings.value('qrz/has_saved_xml_login', False, type=bool):
             return
+        self.startup_attempted = True
         try:
             login = self.store.load()
             if not login:

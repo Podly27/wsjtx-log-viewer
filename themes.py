@@ -68,6 +68,19 @@ def apply_theme(app, mode):
             image: url("%(check_icon)s"); }
         QCheckBox::indicator:disabled { border-color: %(border)s; background: %(disabled_bg)s; }
         QCheckBox:focus { outline: 1px solid %(accent)s; }
+        QWidget#compactToolbar QPushButton, QWidget#compactToolbar QToolButton {
+            color: %(text)s; background: %(base)s; padding: 5px 9px;
+            border: 1px solid %(border)s; border-radius: 5px; }
+        QWidget#compactToolbar QToolButton:hover { background: %(hover)s; }
+        QWidget#compactToolbar QToolButton::menu-indicator { subcontrol-position: right center; }
+        QWidget#compactToolbar QComboBox { padding: 4px; min-width: 70px; }
+        QWidget#compactToolbar QLineEdit#callsignSearch { padding: 4px; }
+        QWidget#compactToolbar QCheckBox { spacing: 5px; padding: 2px; }
+        QWidget#compactToolbar QCheckBox::indicator { width: 17px; height: 17px; }
+        QMenu { color: %(text)s; background: %(base)s; border: 1px solid %(border)s; }
+        QMenu::item { padding: 6px 16px; }
+        QMenu::item:selected { color: white; background: %(selected)s; }
+        QMenu::item:disabled { color: %(disabled)s; }
 
         QToolTip { color: %(text)s; background: %(base)s; border: 1px solid %(border)s; padding: 6px; }
         QSplitter::handle { background: %(border)s; height: 5px; }

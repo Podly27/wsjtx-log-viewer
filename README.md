@@ -42,7 +42,7 @@ pip install -r requirements.txt
 python app.py
 ```
 
-Choose **Choose log…** once and select the active WSJT-X log. Common default paths are checked automatically:
+Choose **Open log…** once and select the active WSJT-X log. Common default paths are checked automatically:
 
 - Windows: `%LOCALAPPDATA%\WSJT-X\wsjtx_log.adi`
 - Linux: `~/.local/share/WSJT-X/wsjtx_log.adi`
@@ -58,15 +58,19 @@ Dates are UTC. Last 7 days includes today and six preceding dates. Last month/ye
 2. Edit the callsign, UTC date/time, band, frequency, mode, reports, locator or name.
 3. Click **Save temporary changes**. The original log remains unchanged; corrected cells turn pale yellow.
 
-Filters, the map and **Export filtered ADI…** use the corrected data immediately. Temporary edits survive restarts and new QSOs arriving from WSJT-X.
+Filters, the map and **Export ADI…** use the corrected data immediately. Temporary edits survive restarts and new QSOs arriving from WSJT-X.
 
-When WSJT-X closes, the viewer asks whether to save the corrections and overwrite the original log. **Yes** creates a timestamped backup beside the log before saving. **No** keeps the temporary edits for later and for export. Use **Save to original…** to retry, or **Discard edits…** to remove the pending corrections. Saving to the original requires WSJT-X to be closed.
+When WSJT-X closes, the viewer asks whether to save the corrections and overwrite the original log. **Yes** creates a timestamped backup beside the log before saving. **No** keeps the temporary edits for later and for export. Use **Edits → Save to original…** to retry, or **Edits → Discard edits…** to remove the pending corrections. Saving to the original requires WSJT-X to be closed.
 
 If an edited source QSO changes or disappears, the viewer retains the temporary correction and reports a conflict. Export and overwrite are paused until the conflict is resolved or the temporary edits are discarded.
 
+## Compact controls
+
+The first row contains **Open log…**, **Export ADI…**, the **QRZ.com** menu and appearance. **Edits** appears only while temporary corrections exist. The second row contains the date-range dropdown, band, callsign search, map and live switches, and **UDP…**. Controls wrap in narrow windows. Hover **Open log…** for the monitored path; hover a status for its full text.
+
 ## QRZ.com names and locations
 
-1. Click **QRZ.com…** and enter your QRZ username and password.
+1. Open **QRZ.com → QRZ.com…** and enter your QRZ username and password.
 2. Click **Test login**. Full coordinates require appropriate QRZ XML subscription access.
 3. Choose **Filtered stations** or **Selected stations**. For the latter, select the QSO rows in the table first.
 4. Click **Download station details** to fetch names, locators and coordinates. Duplicate callsigns are queried once; downloaded profiles are skipped unless **Refresh station details already downloaded** is checked. Older coordinate-only caches are refreshed automatically on the next download.
@@ -81,21 +85,23 @@ Downloaded names, locators and coordinates are cached locally. Existing QSO name
 
 In **QRZ.com…**, enter the XML username and password and leave **Save XML login securely in the system credential store** enabled. Click **Test login** to verify XML access, then **Close**. Close also saves the entered login if no lookup is requested. Cancel discards unsaved changes to the login fields.
 
-The username and password are stored together in macOS Keychain, Windows Credential Manager or Linux Secret Service, separately from the Logbook API key. Both are restored when the viewer starts, so automatic name/locator lookups and pending refreshes resume without another password entry. The old username preference is removed after secure storage succeeds. Session keys are never persisted.
+The XML login and Logbook API key share one protected item in macOS Keychain, Windows Credential Manager or Linux Secret Service, with independent storage preferences. The item is read once per app process. Both are restored when the viewer starts, so automatic name/locator lookups and pending refreshes resume. The old username preference is removed after secure storage succeeds. Session keys are never persisted.
 
-Uncheck the storage option to remove the saved XML login. The current in-memory login remains usable until the app closes. If the credential store is locked or unavailable, the app reports the problem and uses no plaintext fallback. Unlock it and reopen **QRZ.com…** to retry restoration. Alternatively, leave storage disabled and enter a login for the current session.
+Uncheck the storage option to remove the saved XML login. The current in-memory login remains usable until the app closes. If the credential store is locked or access is denied, the app reports the problem and does not repeatedly prompt during that session. Unlock it and restart the viewer to retry restoration. No plaintext fallback is used.
+
+Existing separate QRZ entries are migrated on first access; macOS may request permission for each old entry during this one-time step. Subsequent launches read just the shared item. macOS saves update the item in place, preserving its access permissions. Legacy copies are retained for recovery and removed when you explicitly forget the corresponding credential. For this trusted app, choose **Always Allow** in the macOS prompt to remember access. A changed app build or a locked keychain can still require authorization. [Apple Keychain access guidance](https://support.apple.com/en-gb/guide/mac-help/kychn002/26/mac/26).
 
 ### Automatic profile refresh after upload
 
 **Refresh names and locators automatically after QSO upload** in **QRZ.com…** is enabled by default. After a confirmed manual or automatic Logbook upload (including a reported duplicate), the station is queued for a fresh XML lookup, even if its profile is already cached. Repeated callsigns are combined. Existing manual lookups finish first. The table, map and filtered ADI export receive the downloaded name and locator; the original WSJT-X log and the confirmed upload checkmark stay unchanged.
 
-Enter your **QRZ XML username and password** in **QRZ.com…**. The Logbook API key cannot perform XML profile lookups. Keep **Save XML login securely in the system credential store** enabled to restore the login after restart without re-entering the password. The pending queue survives restart and resumes automatically after the saved XML login is restored. If no login can be restored, the button shows the pending refresh count; open **QRZ.com…** to unlock or enter the login. Disabling automatic refresh retains the queue for later. Lookup failures pause profile refreshes without retrying the QSO upload; a new confirmed upload, changed XML credentials, or toggling the refresh option off/on retries the pending lookups. You can also download the station details manually. **Stop** pauses profile refreshes.
+Enter your **QRZ XML username and password** in **QRZ.com…**. The Logbook API key cannot perform XML profile lookups. Keep **Save XML login securely in the system credential store** enabled to restore the login after restart without re-entering the password. The pending queue survives restart and resumes automatically after the saved XML login is restored. If no login can be restored, the QRZ lookup menu item shows the pending refresh count; open **QRZ.com…** to unlock or enter the login. Disabling automatic refresh retains the queue for later. Lookup failures pause profile refreshes without retrying the QSO upload; a new confirmed upload, changed XML credentials, or toggling the refresh option off/on retries the pending lookups. You can also download the station details manually. **Stop** pauses profile refreshes.
 
 Names and 6/8-character locators are used when available; the QSO location still takes priority over an incompatible profile location. ADI exports retain the four-character locator rule.
 
 ## Upload to QRZ Logbook
 
-1. Click **Upload to QRZ…**.
+1. Open **QRZ.com → Upload to QRZ…** (or **QRZ upload · Auto** when enabled).
 2. Enter the **API Key** from the destination QRZ Logbook settings. This is separate from the XML lookup username/password. **XML Logbook Data** or a higher qualifying subscription supports uploads. Leave **Save API key securely in the system credential store** enabled to remember it.
 3. Click **Check API key**. A verified key is saved securely when remembering is enabled. Enter your station callsign, matching that logbook. QSOs for a different station are rejected before sending.
 4. Choose **Selected QSOs** or **Filtered QSOs**. To send the whole log, select the **All** date filter and **All bands**, then choose **Filtered QSOs**.
@@ -115,7 +121,7 @@ Automatic sending pauses after rejected or uncertain requests, conflicting tempo
 
 The Logbook API key is stored in **macOS Keychain**, **Windows Credential Manager**, or the desktop **Secret Service** on Linux. It is not written to ordinary settings, log files or upload checkpoints. The operating system may ask you to unlock or grant access to its credential store. On Linux, an available Secret Service provider is required for remembering the key; there is no plaintext fallback.
 
-To remove the saved key, turn off automatic uploading and uncheck **Save API key securely in the system credential store**. The app removes the stored credential and disables automatic restart. You can still use the key in memory for the current session. XML logins use a separate system credential-store entry and are controlled by **Save XML login securely in the system credential store** in **QRZ.com…**. Removing either credential does not remove the other.
+To remove the saved key, turn off automatic uploading and uncheck **Save API key securely in the system credential store**. The app removes the stored credential and disables automatic restart. You can still use the key in memory for the current session. XML logins share the protected item and are controlled independently by **Save XML login securely in the system credential store** in **QRZ.com…**. Removing either credential does not remove the other.
 
 [QRZ Logbook API guide](https://www.qrz.com/docs/logbook/QRZLogbookAPI.html) · [XML Logbook Data subscription](https://shop.qrz.com/products/xml-logbook-data-subscription-1-year)
 
@@ -131,7 +137,7 @@ Builds must run on their target OS. Output is `dist/WSJTX-Log-Viewer/` (Windows/
 
 ## GitHub downloads
 
-**v0.3.1** adds live decoded stations on the currently tuned WSJT-X band, brief reception highlights and a configurable five-minute visibility window, alongside the logbook and secure QRZ integration. See the [release notes](docs/releases/v0.3.1.md).
+**v0.3.2** adds a live-stations-only map switch, a compact control panel and shared secure QRZ credential storage with fewer Keychain prompts. See the [release notes](docs/releases/v0.3.2.md).
 
 Download portable apps from [GitHub Releases](https://github.com/Podly27/wsjtx-log-viewer/releases/latest): Windows x64, Linux x64, macOS Intel and Apple Silicon. Release archives appear after all platform builds and tests succeed.
 
@@ -163,9 +169,11 @@ Map markers use a fixed colour for each band in both OpenStreetMap and Offline v
 
 ## Live decoded stations on the map
 
-Enable **Live decodes** and open **UDP settings…**. In WSJT-X, open **Settings → Reporting** and set the UDP Server address and port to match the viewer. For a single local listener, use `127.0.0.1` and port `2237` (the default). If another application already uses that port, choose a free port in both WSJT-X and the viewer, or configure the same **IPv4 multicast** group and port in WSJT-X and every listener. For example, use `239.255.0.1:2237` for a shared feed. The viewer reports bind/join errors rather than silently stealing another application's unicast feed. Enabling radio-control/Accept UDP requests is not required for this feature.
+Enable **Live decodes** and open **UDP…**. In WSJT-X, open **Settings → Reporting** and set the UDP Server address and port to match the viewer. For a single local listener, use `127.0.0.1` and port `2237` (the default). If another application already uses that port, choose a free port in both WSJT-X and the viewer, or configure the same **IPv4 multicast** group and port in WSJT-X and every listener. For example, use `239.255.0.1:2237` for a shared feed. The viewer reports bind/join errors rather than silently stealing another application's unicast feed. Enabling radio-control/Accept UDP requests is not required for this feature.
 
 The live layer uses the **currently tuned band reported by WSJT-X Status messages**, independently of the historical log's date and band filters. The status line shows the tuned frequency, band, selected WSJT-X instance, mapped/heard counts and last decode time. For multiple WSJT-X instances, enter its exact UDP instance ID; otherwise the first instance reporting status is selected. Wait for a WSJT-X status update after enabling the feed; tuning or closing WSJT-X settings also triggers one.
+
+Enable **Live stations only** to hide logged QSOs from the map and show only live decoded stations on the currently tuned band. This also enables live reception if needed. The QSO table, filters and ADI export are unchanged. Turn it off to show logged QSOs alongside live antennas again. This map preference is remembered after restart.
 
 All recognizable transmitting stations are included, not only CQ calls. Live stations use small antenna markers in the band's colour. A new reception briefly brightens the antenna's signal waves, then the marker fades gradually. A subsequent decode refreshes the station's lifetime. The default is **5 minutes after the last decode**, adjustable from 1 to 30 minutes. Tuning another band switches the live layer to that band. **Callsign search** also filters live markers. Hover a live marker for the callsign, band, mode, SNR, frequency, location source and age.
 

@@ -9,7 +9,8 @@ from PySide6.QtCore import Qt, QTimer, QSettings, QAbstractTableModel, QModelInd
 from PySide6.QtGui import QColor, QPainter, QPolygonF, QPen, QIcon
 from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QLabel, QPushButton, QComboBox, QCheckBox, QFileDialog, QMessageBox, QTableView,
-    QHeaderView, QSplitter, QButtonGroup, QToolTip, QSizePolicy, QSizeGrip, QMenu, QDialog, QLineEdit)
+    QHeaderView, QSplitter, QToolButton, QToolTip, QSizePolicy, QSizeGrip, QMenu, QDialog, QLineEdit)
+from compact import FlowLayout
 from themes import apply_theme, COLORS
 from updates import Updates, VERSION
 from detailmap import detailed_map_class
@@ -224,39 +225,42 @@ class Window(QMainWindow):
         self.settings = settings if settings is not None else QSettings('WSJTXViewer', 'LogViewer')
         self.reader, self.records = None, []
         self.drafts = None; self.origins = {}; self.logger_was_running = None; self.prompt_active = False
-        root = QWidget(); self.setCentralWidget(root); layout = QVBoxLayout(root); layout.setContentsMargins(24, 22, 24, 18); layout.setSpacing(14)
-        top = QHBoxLayout(); title = QLabel('WSJT-X  /  Log Viewer'); title.setStyleSheet('font-size:25px;font-weight:700'); top.addWidget(title); top.addStretch()
-        top.addWidget(QLabel('Appearance'))
+        root = QWidget(); self.setCentralWidget(root); layout = QVBoxLayout(root); layout.setContentsMargins(12, 10, 12, 10); layout.setSpacing(6)
+        self.toolbar=QWidget();self.toolbar.setObjectName('compactToolbar');bars=QVBoxLayout(self.toolbar);bars.setContentsMargins(0,0,0,0);bars.setSpacing(6);layout.addWidget(self.toolbar)
+        top = QHBoxLayout();top.setSpacing(6);title = QLabel('WSJT-X Log Viewer'); title.setStyleSheet('font-size:18px;font-weight:700'); top.addWidget(title)
+        self.open_button = QPushButton('Open log…'); self.open_button.clicked.connect(self.choose); top.addWidget(self.open_button)
+        self.export_button = QPushButton('Export ADI…'); self.export_button.setToolTip('Export filtered QSOs to an ADI file');self.export_button.clicked.connect(self.export); top.addWidget(self.export_button)
+        self.edits_button=QToolButton();self.edits_button.setText('Edits');self.edits_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        edits=QMenu(self.edits_button);self.edits_button.setMenu(edits)
+        self.save_pending=edits.addAction('Save to original…');self.save_pending.triggered.connect(self.offer_save)
+        self.discard_pending=edits.addAction('Discard edits…');self.discard_pending.triggered.connect(self.discard_edits);top.addWidget(self.edits_button)
+        qrz_menu_button=QToolButton();qrz_menu_button.setText('QRZ.com');qrz_menu_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        qrz_menu=QMenu(qrz_menu_button);qrz_menu_button.setMenu(qrz_menu)
+        self.qrz_button=qrz_menu.addAction('QRZ.com…');self.qrz_button.triggered.connect(self.configure_qrz)
+        self.upload_qrz_button=qrz_menu.addAction('Upload to QRZ…');self.upload_qrz_button.triggered.connect(self.upload_qrz);top.addWidget(qrz_menu_button);top.addStretch()
         self.theme = QComboBox(); self.theme.setAccessibleName('Appearance'); self.theme.addItems(['Light', 'Dark', 'System'])
         saved_theme = self.settings.value('theme', 'System')
         self.theme.setCurrentText(saved_theme if saved_theme in ('Light', 'Dark', 'System') else 'System')
-        self.theme.currentTextChanged.connect(self.change_theme); top.addWidget(self.theme)
-        layout.addLayout(top)
-        actions = QHBoxLayout()
-        self.open_button = QPushButton('Choose log…'); self.open_button.clicked.connect(self.choose); actions.addWidget(self.open_button)
-        self.export_button = QPushButton('Export filtered ADI…'); self.export_button.clicked.connect(self.export); actions.addWidget(self.export_button)
-        self.save_pending = QPushButton('Save to original…'); self.save_pending.clicked.connect(self.offer_save); actions.addWidget(self.save_pending)
-        self.discard_pending = QPushButton('Discard edits…'); self.discard_pending.clicked.connect(self.discard_edits); actions.addWidget(self.discard_pending); actions.addStretch(); layout.addLayout(actions)
-        self.path_label = QLabel('Choose wsjtx_log.adi to start live monitoring.'); self.path_label.setTextFormat(Qt.TextFormat.PlainText); self.path_label.setWordWrap(True); layout.addWidget(self.path_label)
-        filters = QHBoxLayout(); self.periods = QButtonGroup(self)
-        for i, name in enumerate(['Today', 'Last 7 days', 'Last month', 'Last year', 'All']):
-            button = QPushButton(name); button.setCheckable(True); button.setChecked(name == 'All'); self.periods.addButton(button, i); filters.addWidget(button)
-        self.periods.buttonClicked.connect(self.refresh)
-        layout.addLayout(filters)
-        filters = QHBoxLayout(); filters.addWidget(QLabel('Band')); self.band = QComboBox(); self.band.addItem('All bands'); self.band.currentTextChanged.connect(self.refresh); filters.addWidget(self.band); filters.addStretch()
-        self.qrz_button=QPushButton('QRZ.com…');self.qrz_button.clicked.connect(self.configure_qrz);filters.addWidget(self.qrz_button)
-        self.upload_qrz_button=QPushButton('Upload to QRZ…');self.upload_qrz_button.clicked.connect(self.upload_qrz);filters.addWidget(self.upload_qrz_button)
-        self.map_toggle = QCheckBox('Show station map'); self.map_toggle.setChecked(self.settings.value('map', True, type=bool)); self.map_toggle.toggled.connect(self.toggle_map); filters.addWidget(self.map_toggle); layout.addLayout(filters)
-        search=QHBoxLayout();search.addWidget(QLabel('Callsign'))
+        self.theme.currentTextChanged.connect(self.change_theme);self.theme.setToolTip('Appearance');top.addWidget(self.theme);bars.addLayout(top)
+        self.path_label = QLabel('Choose wsjtx_log.adi to start live monitoring.',root);self.path_label.hide()
+        self.open_button.setToolTip(self.path_label.text())
+        controls=QWidget();search=FlowLayout(controls);bars.addWidget(controls)
+        self.period=QComboBox();self.period.setAccessibleName('Date range');self.period.addItems(['Today','Last 7 days','Last month','Last year','All']);self.period.setCurrentText('All');self.period.currentTextChanged.connect(self.refresh);search.addWidget(self.period)
+        self.band = QComboBox();self.band.setAccessibleName('Band'); self.band.addItem('All bands'); self.band.currentTextChanged.connect(self.refresh); search.addWidget(self.band)
         self.callsign_search=QLineEdit();self.callsign_search.setObjectName('callsignSearch')
         self.callsign_search.setPlaceholderText('Search callsign…');self.callsign_search.setClearButtonEnabled(True)
-        self.callsign_search.setMaximumWidth(360);self.callsign_search.setAccessibleName('Search callsign')
+        self.callsign_search.setFixedWidth(140);self.callsign_search.setAccessibleName('Search callsign')
         self.callsign_search.setToolTip('Case-insensitive partial callsign search; combines with date and band filters')
-        self.callsign_search.textChanged.connect(self.refresh);search.addWidget(self.callsign_search,1);search.addStretch()
+        self.callsign_search.textChanged.connect(self.refresh);search.addWidget(self.callsign_search)
+        self.map_toggle = QCheckBox('Map');self.map_toggle.setAccessibleName('Show station map'); self.map_toggle.setChecked(self.settings.value('map', True, type=bool)); self.map_toggle.toggled.connect(self.toggle_map); search.addWidget(self.map_toggle)
         self.live_toggle=QCheckBox('Live decodes');self.live_toggle.toggled.connect(self.toggle_live);search.addWidget(self.live_toggle)
-        self.live_button=QPushButton('UDP settings…');self.live_button.clicked.connect(self.configure_live);search.addWidget(self.live_button);layout.addLayout(search)
-        self.live_status=QLabel();self.live_status.setTextFormat(Qt.TextFormat.PlainText);self.live_status.setWordWrap(True);self.live_status.hide();layout.addWidget(self.live_status)
-        self.summary = QLabel(); layout.addWidget(self.summary)
+        self.live_only=QCheckBox('Live stations only');self.live_only.setChecked(self.settings.value('map/live_only',False,type=bool))
+        self.live_only.setToolTip('Hide logged QSOs on the map. Live decodes follow the currently tuned WSJT-X band; the QSO table and export stay unchanged.')
+        self.live_only.toggled.connect(self.toggle_live_only);search.addWidget(self.live_only)
+        self.live_button=QPushButton('UDP…');self.live_button.setToolTip('Live WSJT-X UDP settings');self.live_button.clicked.connect(self.configure_live);search.addWidget(self.live_button)
+        stats=QHBoxLayout();stats.setSpacing(12)
+        self.summary = QLabel();self.summary.setTextFormat(Qt.TextFormat.PlainText);stats.addWidget(self.summary,1)
+        self.live_status=QLabel();self.live_status.setTextFormat(Qt.TextFormat.PlainText);self.live_status.setSizePolicy(QSizePolicy.Policy.Ignored,QSizePolicy.Policy.Preferred);self.live_status.hide();stats.addWidget(self.live_status,1);layout.addLayout(stats)
         split = QSplitter(Qt.Orientation.Vertical); layout.addWidget(split, 1)
         self.table = QTableView(); self.model = Table(); self.table.setModel(self.model); self.table.setSortingEnabled(True); self.table.sortByColumn(0, Qt.SortOrder.DescendingOrder); self.table.setAlternatingRowColors(True); self.table.setSelectionBehavior(QTableView.SelectionBehavior.SelectRows); self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch); split.addWidget(self.table)
         self.table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
@@ -311,6 +315,10 @@ class Window(QMainWindow):
         self.setWindowTitle(f'WSJT-X Log Viewer {VERSION}')
     def configure_live(self):
         dialog=LiveDialog(self,self.live_config,self.apply_live);dialog.exec();dialog.deleteLater()
+    def toggle_live_only(self,enabled):
+        self.settings.setValue('map/live_only',enabled)
+        if enabled and not self.live_toggle.isChecked():self.live_toggle.setChecked(True)
+        self.refresh()
     def toggle_live(self,enabled):
         config=LiveConfig.load(self.settings);config.enabled=enabled;self.apply_live(config)
     def apply_live(self,config):
@@ -334,6 +342,7 @@ class Window(QMainWindow):
         self.map.set_live_points(points,self.live_receiver.config.lifetime,self.live_receiver.clock)
         self.live_status.setVisible(self.live_receiver.config.enabled)
         self.live_status.setText(self.live_receiver.description(len(points),len(heard)))
+        self.live_status.setToolTip(self.live_status.text())
     def configure_qrz(self):
         self.xml_preferences.startup()
         def calls(selected):
@@ -465,7 +474,7 @@ class Window(QMainWindow):
         self.drafts=drafts; self.logger_was_running=None
         try:self.logger_was_running=logger_running()
         except (OSError,RuntimeError,subprocess.SubprocessError):pass
-        self.reader = LogReader(path); self.settings.setValue('path', path); self.path_label.setText('LIVE LOG  ·  ' + path); self.poll(force=True)
+        self.reader = LogReader(path); self.settings.setValue('path', path); self.path_label.setText('LIVE LOG  ·  ' + path);self.open_button.setToolTip(self.path_label.text()); self.poll(force=True)
         if self.drafts.entries and self.logger_was_running is False: QTimer.singleShot(0,self.offer_save)
     def poll(self, force=False):
         if not self.reader: return
@@ -486,7 +495,7 @@ class Window(QMainWindow):
         self.changed_cells={};self.origins={id(r):i for i,r in enumerate(self.records)}
         return self.records
     def refresh(self, *args):
-        button = self.periods.checkedButton(); period = button.text() if button else 'All'
+        period = self.period.currentText()
         corrected=self.corrected_records()
         self.known_live_grids={}
         for record in sorted(corrected,key=lambda r:(value(r,'QSO_DATE'),value(r,'TIME_ON'))):
@@ -496,7 +505,7 @@ class Window(QMainWindow):
         if selected_band != 'All bands' and selected_band not in bands: bands.append(selected_band)
         self.band.blockSignals(True);self.band.clear();self.band.addItems(['All bands']+bands);self.band.setCurrentText(selected_band);self.band.blockSignals(False)
         self.visible = filtered(corrected, period, selected_band, callsign=self.callsign_search.text())
-        self.model.replace(self.visible,self.changed_cells); self.map.points = self.visible; self.map.update();self.update_live()
+        self.model.replace(self.visible,self.changed_cells); self.map.points = [] if self.live_only.isChecked() else self.visible; self.map.update();self.update_live()
         mapped = sum(self.map.station_location(r) is not None for r in self.visible)
         self.summary.setText(f'{len(self.visible):,} / {len(self.records):,} QSOs  ·  {len({value(r, "CALL").upper() for r in self.visible}):,} stations  ·  {mapped:,} QSOs with map location')
         pending=len(self.drafts.entries) if self.drafts else 0
@@ -505,6 +514,8 @@ class Window(QMainWindow):
         if pending:self.summary.setText(self.summary.text()+f'  ·  {pending} temporary edits (yellow)')
         if conflicts:self.summary.setText(self.summary.text()+f'  ·  {conflicts} source conflicts: edits kept, export paused')
         self.save_pending.setEnabled(bool(pending));self.discard_pending.setEnabled(bool(pending))
+        self.edits_button.setVisible(bool(pending));self.edits_button.setText(f'Edits ({pending})')
+        self.summary.setToolTip(self.summary.text())
         self.export_button.setEnabled(bool(self.visible) and not conflicts)
     def export(self):
         if self.drafts and self.drafts.conflicts:

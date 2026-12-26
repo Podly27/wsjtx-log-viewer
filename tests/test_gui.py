@@ -17,6 +17,27 @@ from core import export_adi
 from test_core import record
 
 class GuiTests(unittest.TestCase):
+    def test_compact_controls_fit_and_wrap_without_overlapping_table(self):
+        app=QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as d:
+            settings=QSettings(str(Path(d)/'settings.ini'),QSettings.Format.IniFormat)
+            settings.setValue('path',str(Path(d)/'missing.adi'))
+            w=Window(settings);w.timer.stop();w.logger_timer.stop();w.map.source.setCurrentText('Offline');w.show()
+            for mode in ('Light','Dark'):
+                w.theme.setCurrentText(mode)
+                for width in (1240,760):
+                    w.resize(width,800);app.processEvents()
+                    self.assertLess(w.toolbar.height(),120 if width==760 else 85)
+                    self.assertLess(w.toolbar.geometry().bottom(),w.table.mapTo(w,w.table.rect().topLeft()).y())
+                    controls=[w.period,w.band,w.callsign_search,w.map_toggle,w.live_toggle,w.live_only,w.live_button]
+                    for control in controls:
+                        self.assertTrue(control.isVisible());self.assertGreaterEqual(control.x(),0)
+                        self.assertLessEqual(control.geometry().right(),control.parentWidget().width())
+                    for i,control in enumerate(controls):
+                        for other in controls[i+1:]:self.assertFalse(control.geometry().intersects(other.geometry()))
+            self.assertFalse(w.edits_button.isVisible());self.assertFalse(w.path_label.isVisible())
+            w.close()
+
     def test_live_reload_preserves_filters_and_map(self):
         app = QApplication.instance() or QApplication([])
         settings_dir = tempfile.TemporaryDirectory(); self.addCleanup(settings_dir.cleanup)

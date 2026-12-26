@@ -14,6 +14,7 @@ class UploadPreferences(QObject):
         self.client,self.automatic,self.settings=client,automatic,settings
         self.path=Path(path);self.store=store or CredentialStore();self.state={};self.saved_digest=''
         self.restoring=False;self.awaiting_restore=False;self.error=''
+        self.startup_attempted=False
         try:
             if self.path.exists():self.state=json.loads(self.path.read_text())
             if not isinstance(self.state,dict):raise ValueError('Invalid resume state.')
@@ -45,6 +46,8 @@ class UploadPreferences(QObject):
         except (RuntimeError,OSError) as error:self.report(str(error));self.awaiting_restore=False;self.restoring=False;return
         if self.awaiting_restore:self.complete_restore()
     def startup(self):
+        if self.startup_attempted:return
+        self.startup_attempted=True
         if self.error:self.notice.emit(self.error)
         if not self.remember or not self.settings.value('qrz/has_saved_key',False,type=bool):return
         try:key=self.store.load()

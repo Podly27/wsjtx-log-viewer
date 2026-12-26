@@ -108,3 +108,9 @@ class XmlPreferenceTests(unittest.TestCase):
             self.assertTrue(dialog.isVisible());self.assertEqual(warning.call_count,1)
             self.assertEqual(c.password,'xml-password')
             dialog.reject();self.assertFalse(dialog.isVisible())
+
+    def test_startup_denial_is_not_retried_when_opening_settings(self):
+        with tempfile.TemporaryDirectory() as d:
+            c,settings,p=self.session(Path(d),MemoryVault());settings.setValue('qrz/has_saved_xml_login',True)
+            with patch.object(p.store,'load',side_effect=RuntimeError('Locked')) as load:
+                p.startup();p.startup();self.assertEqual(load.call_count,1)
