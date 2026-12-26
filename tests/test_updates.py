@@ -4,7 +4,7 @@ import unittest
 import zipfile
 from pathlib import Path
 from unittest.mock import patch
-from updates import asset_name, select_release, validate_member, extract_package, version_tuple
+from updates import asset_name, select_release, validate_member, extract_package, version_tuple, VERSION
 
 class UpdateTests(unittest.TestCase):
     def test_platform_and_version(self):
@@ -16,13 +16,16 @@ class UpdateTests(unittest.TestCase):
         self.assertGreater(version_tuple('v0.10.0'),version_tuple('0.2.1'))
 
     def test_release_selection_and_integrity_requirement(self):
-        data={'tag_name':'v0.3.0','assets':[{'name':'app.zip','browser_download_url':'https://github.com/Podly27/wsjtx-log-viewer/releases/download/v0.3.0/app.zip','digest':'sha256:'+'a'*64}]}
+        major,minor,patch_number=version_tuple(VERSION)
+        newer=f'v{major}.{minor}.{patch_number+1}'
+        data={'tag_name':newer,'assets':[{'name':'app.zip','browser_download_url':f'https://github.com/Podly27/wsjtx-log-viewer/releases/download/{newer}/app.zip','digest':'sha256:'+'a'*64}]}
         with patch('updates.asset_name',return_value='app.zip'):
-            self.assertEqual(select_release(data)[0],'v0.3.0')
+            self.assertEqual(select_release(data)[0],newer)
             data['assets'][0]['digest']=''
             with self.assertRaises(ValueError):select_release(data)
-            data['tag_name']='v0.2.1';self.assertIsNone(select_release(data))
-            data['tag_name']='v0.3.0';data['prerelease']=True;self.assertIsNone(select_release(data))
+            data['tag_name']='v'+VERSION;self.assertIsNone(select_release(data))
+            data['tag_name']='v0.0.0';self.assertIsNone(select_release(data))
+            data['tag_name']=newer;data['prerelease']=True;self.assertIsNone(select_release(data))
 
     def test_archive_paths(self):
         for path in ('../escape','/absolute','app/../../escape','C:/escape','app\\escape'):

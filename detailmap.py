@@ -4,7 +4,7 @@ import math
 import time
 from collections import OrderedDict
 from pathlib import Path
-from PySide6.QtCore import Qt, QPointF, QRectF, QUrl, QStandardPaths, QDateTime
+from PySide6.QtCore import Qt, QPointF, QRectF, QUrl, QStandardPaths, QDateTime, QTimer
 from PySide6.QtGui import QPainter, QColor, QPen, QPolygonF, QPixmap, QDesktopServices
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkRequest, QNetworkDiskCache, QNetworkReply
 from PySide6.QtWidgets import QComboBox, QLabel
@@ -26,6 +26,9 @@ def detailed_map_class(base):
         def __init__(self):
             super().__init__()
             self.qrz_positions={};self.use_qrz_positions=True
+            self.live_points=[];self.live_lifetime=300;self.live_clock=time.monotonic
+            self.live_animation=QTimer(self);self.live_animation.setInterval(75)
+            self.live_animation.timeout.connect(self.animate_live)
             self.level = 2
             self.center = world_point(0, 20, 1024)
             self.network = QNetworkAccessManager(self)
@@ -131,6 +134,7 @@ def detailed_map_class(base):
         def band_legend(self,groups=None):
             groups=self.marker_groups() if groups is None else groups
             bands={band for by_band in groups.values() for band in by_band}
+            bands.update(s['band'] for s in self.live_points if s.get('location') and self.live_clock()-s['seen']<self.live_lifetime)
             return [(band_label(band),band_color(band)) for band in sorted(bands,key=band_sort_key)]
         def draw_band_legend(self,painter,groups):
             entries=self.band_legend(groups)
@@ -154,6 +158,41 @@ def detailed_map_class(base):
                 painter.drawEllipse(QRectF(left+x,top+y+1,10,10))
                 painter.setPen(QColor(self.colors['text']));painter.drawText(left+x+15,top+y+11,label)
             painter.restore()
+        def set_live_points(self,points,lifetime=300,clock=time.monotonic):
+            self.live_points=list(points);self.live_lifetime=lifetime;self.live_clock=clock
+            if self.isVisible() and any(0<=clock()-s['seen']<1.6 for s in points):self.live_animation.start()
+            else:self.live_animation.stop()
+            self.update()
+        def animate_live(self):
+            if not self.isVisible() or not any(0<=self.live_clock()-s['seen']<1.6 for s in self.live_points):self.live_animation.stop()
+            self.update()
+        def draw_live_points(self,p):
+            now=self.live_clock();groups={}
+            for spot in self.live_points:
+                if spot.get('location') and now-spot['seen']<self.live_lifetime:groups.setdefault(spot['location'],[]).append(spot)
+            p.save()
+            for location,spots in groups.items():
+                spots.sort(key=lambda s:s['seen'],reverse=True);spot=spots[0];age=max(0,now-spot['seen'])
+                point=self.project(*location);color=QColor(band_color(spot['band']))
+                color.setAlphaF(.35+.65*max(0,1-age/self.live_lifetime))
+                p.setPen(QPen(QColor('#ffffff'),1.3));p.setBrush(color)
+                p.drawPolygon(QPolygonF([point+QPointF(0,-6),point+QPointF(6,0),point+QPointF(0,6),point+QPointF(-6,0)]))
+                if age<1.6:
+                    pulse=age/1.6;ring=QColor(band_color(spot['band']));ring.setAlphaF(.85*(1-pulse))
+                    p.setPen(QPen(ring,2.5));p.setBrush(Qt.BrushStyle.NoBrush);p.drawEllipse(point,8+20*pulse,8+20*pulse)
+                    flash=QColor(band_color(spot['band'])).lighter(140);flash.setAlphaF(1-pulse)
+                    p.setBrush(flash);p.setPen(QPen(QColor('#ffffff'),.8))
+                    p.drawPolygon(QPolygonF([point+QPointF(x,y) for x,y in [(2,-16),(-5,-3),(0,-3),(-3,7),(7,-7),(2,-7)]]))
+                lines=[]
+                for s in spots[:20]:
+                    seconds=max(0,math.ceil(self.live_lifetime-(now-s['seen'])))
+                    text=f'LIVE · {s["call"]} · {s["band"]} · {s["mode"]} · {s["snr"]:+d} dB · {s["frequency"]/1e6:.6f} MHz'
+                    if s.get('name'):text+=' · '+s['name']
+                    text+=f'\nLast decoded {s["utc"]} UTC · {seconds}s remaining · '+s.get('location_source','')
+                    if s.get('low_confidence'):text+=' · Low-confidence decode'
+                    lines.append(text+'\n'+s['message'])
+                self.hit.insert(0,(point,'\n\n'.join(lines)))
+            p.restore()
         def paintEvent(self,event):
             if not hasattr(self,'center'): return
             p=QPainter(self); p.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -192,6 +231,7 @@ def detailed_map_class(base):
                         p.drawPie(circle,start,end-start)
                 calls=[text for band in bands for text in by_band[band]]
                 self.hit.append((point,'\n'.join(calls[:20])))
+            self.draw_live_points(p)
             self.draw_band_legend(p,groups)
             if self.tile_error and self.source.currentText()=='OpenStreetMap':
                 p.fillRect(QRectF(8,45,330,24),QColor('#ffffff'));p.setPen(QColor('#172b3a'))

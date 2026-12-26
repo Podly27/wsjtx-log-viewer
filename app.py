@@ -1,4 +1,5 @@
 import os
+import html
 import subprocess
 import json
 import sys
@@ -19,6 +20,7 @@ from qrz_auto import UploadLedger,AutoUpload
 from qrz_resume import UploadPreferences
 from qrz_enrichment import UploadEnrichment
 from qrz_xml_preferences import XmlPreferences
+from live_decodes import LiveConfig, LiveReceiver, LiveDialog
 from qrz_data import station_details, export_records
 from drafts import DraftStore
 from editing import logger_running
@@ -210,7 +212,7 @@ class Map(QWidget):
             self.drag_origin = event.position(); self.clamp_offset(); self.update(); return
         for point, label in self.hit:
             if (point - event.position()).manhattanLength() < 12:
-                QToolTip.showText(event.globalPosition().toPoint(), label, self); return
+                QToolTip.showText(event.globalPosition().toPoint(), '<qt>'+html.escape(label).replace('\n','<br>')+'</qt>', self); return
         QToolTip.hideText()
 
 class Window(QMainWindow):
@@ -250,7 +252,10 @@ class Window(QMainWindow):
         self.callsign_search.setPlaceholderText('Search callsign…');self.callsign_search.setClearButtonEnabled(True)
         self.callsign_search.setMaximumWidth(360);self.callsign_search.setAccessibleName('Search callsign')
         self.callsign_search.setToolTip('Case-insensitive partial callsign search; combines with date and band filters')
-        self.callsign_search.textChanged.connect(self.refresh);search.addWidget(self.callsign_search,1);search.addStretch();layout.addLayout(search)
+        self.callsign_search.textChanged.connect(self.refresh);search.addWidget(self.callsign_search,1);search.addStretch()
+        self.live_toggle=QCheckBox('Live decodes');self.live_toggle.toggled.connect(self.toggle_live);search.addWidget(self.live_toggle)
+        self.live_button=QPushButton('UDP settings…');self.live_button.clicked.connect(self.configure_live);search.addWidget(self.live_button);layout.addLayout(search)
+        self.live_status=QLabel();self.live_status.setTextFormat(Qt.TextFormat.PlainText);self.live_status.setWordWrap(True);self.live_status.hide();layout.addWidget(self.live_status)
         self.summary = QLabel(); layout.addWidget(self.summary)
         split = QSplitter(Qt.Orientation.Vertical); layout.addWidget(split, 1)
         self.table = QTableView(); self.model = Table(); self.table.setModel(self.model); self.table.setSortingEnabled(True); self.table.sortByColumn(0, Qt.SortOrder.DescendingOrder); self.table.setAlternatingRowColors(True); self.table.setSelectionBehavior(QTableView.SelectionBehavior.SelectRows); self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch); split.addWidget(self.table)
@@ -275,6 +280,9 @@ class Window(QMainWindow):
         self.xml_preferences.notice.connect(self.show_lookup_status)
         self.enrichment=UploadEnrichment(self.qrz,self.qrz_uploader,self.settings,self)
         self.enrichment.notice.connect(self.show_lookup_status)
+        self.live_receiver=LiveReceiver(self);self.live_receiver.changed.connect(self.update_live)
+        self.live_config=LiveConfig.load(self.settings)
+        self.live_toggle.blockSignals(True);self.live_toggle.setChecked(self.live_config.enabled);self.live_toggle.blockSignals(False)
         self.refresh_qrz()
         self.status = QLabel('Live monitoring · checks every second · all dates in UTC')
         self.status.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
@@ -296,10 +304,36 @@ class Window(QMainWindow):
         if path: self.watch(path)
         QTimer.singleShot(0,self.upload_preferences.startup)
         QTimer.singleShot(0,self.xml_preferences.startup)
+        QTimer.singleShot(0,lambda:self.apply_live(self.live_config))
         self.updates = Updates(self, self.settings)
         update_action = self.menuBar().addMenu('Help').addAction('Check for updates…')
         update_action.triggered.connect(lambda: self.updates.check(manual=True))
         self.setWindowTitle(f'WSJT-X Log Viewer {VERSION}')
+    def configure_live(self):
+        dialog=LiveDialog(self,self.live_config,self.apply_live);dialog.exec();dialog.deleteLater()
+    def toggle_live(self,enabled):
+        config=LiveConfig.load(self.settings);config.enabled=enabled;self.apply_live(config)
+    def apply_live(self,config):
+        config.save(self.settings);self.live_config=config
+        self.live_toggle.blockSignals(True);self.live_toggle.setChecked(config.enabled);self.live_toggle.blockSignals(False)
+        self.live_receiver.start(config);self.update_live()
+    def update_live(self):
+        if not hasattr(self,'live_receiver'):return
+        search=self.callsign_search.text().strip().upper()
+        heard=[s for s in self.live_receiver.visible_spots() if not search or search in s['call']]
+        points=[]
+        for spot in heard:
+            record={'CALL':(spot['call'],'')}
+            profile=self.qrz.positions.get(spot['call']) if self.settings.value('qrz/enabled',True,type=bool) else None
+            if spot['grid']:record['GRIDSQUARE']=(spot['grid'],'')
+            elif not station_details(record,profile)['location']:record=getattr(self,'known_live_grids',{}).get(spot['call'],record)
+            details=station_details(record,profile)
+            if details['location']:
+                source='Cached QRZ profile' if details['qrz_location'] else spot['grid_source'] if spot['grid'] else 'Logged QSO grid'
+                points.append(dict(spot,location=details['location'],name=details['name'],location_source=source+' · '+details['grid']))
+        self.map.set_live_points(points,self.live_receiver.config.lifetime,self.live_receiver.clock)
+        self.live_status.setVisible(self.live_receiver.config.enabled)
+        self.live_status.setText(self.live_receiver.description(len(points),len(heard)))
     def configure_qrz(self):
         self.xml_preferences.startup()
         def calls(selected):
@@ -408,6 +442,7 @@ class Window(QMainWindow):
             if box.clickedButton()==cancel or (box.clickedButton()==save and not self.offer_save()):self.upload_preferences.cancel_shutdown();event.ignore();return
         if self.qrz.busy:self.qrz.cancel()
         self.upload_preferences.shutdown()
+        self.live_receiver.stop()
         event.accept()
     def change_theme(self, mode):
         self.settings.setValue('theme', mode)
@@ -453,12 +488,15 @@ class Window(QMainWindow):
     def refresh(self, *args):
         button = self.periods.checkedButton(); period = button.text() if button else 'All'
         corrected=self.corrected_records()
+        self.known_live_grids={}
+        for record in sorted(corrected,key=lambda r:(value(r,'QSO_DATE'),value(r,'TIME_ON'))):
+            if grid_location(value(record,'GRIDSQUARE')):self.known_live_grids[value(record,'CALL').strip().upper()]=record
         selected_band=self.band.currentText()
         bands=sorted({value(r,'BAND').lower() for r in corrected if value(r,'BAND')})
         if selected_band != 'All bands' and selected_band not in bands: bands.append(selected_band)
         self.band.blockSignals(True);self.band.clear();self.band.addItems(['All bands']+bands);self.band.setCurrentText(selected_band);self.band.blockSignals(False)
         self.visible = filtered(corrected, period, selected_band, callsign=self.callsign_search.text())
-        self.model.replace(self.visible,self.changed_cells); self.map.points = self.visible; self.map.update()
+        self.model.replace(self.visible,self.changed_cells); self.map.points = self.visible; self.map.update();self.update_live()
         mapped = sum(self.map.station_location(r) is not None for r in self.visible)
         self.summary.setText(f'{len(self.visible):,} / {len(self.records):,} QSOs  ·  {len({value(r, "CALL").upper() for r in self.visible}):,} stations  ·  {mapped:,} QSOs with map location')
         pending=len(self.drafts.entries) if self.drafts else 0
