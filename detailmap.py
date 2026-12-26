@@ -175,14 +175,21 @@ def detailed_map_class(base):
                 spots.sort(key=lambda s:s['seen'],reverse=True);spot=spots[0];age=max(0,now-spot['seen'])
                 point=self.project(*location);color=QColor(band_color(spot['band']))
                 color.setAlphaF(.35+.65*max(0,1-age/self.live_lifetime))
-                p.setPen(QPen(QColor('#ffffff'),1.3));p.setBrush(color)
-                p.drawPolygon(QPolygonF([point+QPointF(0,-6),point+QPointF(6,0),point+QPointF(0,6),point+QPointF(-6,0)]))
+                # A small radio mast stays visible; only the signal waves brighten briefly.
+                segments=[((0,-7),(0,5)),((-3,5),(0,-1)),((0,-1),(3,5)),((-4,5),(4,5))]
+                for stroke,width in [(QColor('#ffffff'),3.6),(color,1.8)]:
+                    stroke.setAlphaF(color.alphaF());pen=QPen(stroke,width);pen.setCapStyle(Qt.PenCapStyle.RoundCap);p.setPen(pen)
+                    for a,b in segments:p.drawLine(point+QPointF(*a),point+QPointF(*b))
+                head=point+QPointF(0,-9)
+                p.setBrush(color);p.setPen(QPen(QColor('#ffffff'),.8));p.drawEllipse(head,2,2)
+                signal=QColor(band_color(spot['band']))
                 if age<1.6:
-                    pulse=age/1.6;ring=QColor(band_color(spot['band']));ring.setAlphaF(.85*(1-pulse))
-                    p.setPen(QPen(ring,2.5));p.setBrush(Qt.BrushStyle.NoBrush);p.drawEllipse(point,8+20*pulse,8+20*pulse)
-                    flash=QColor(band_color(spot['band'])).lighter(140);flash.setAlphaF(1-pulse)
-                    p.setBrush(flash);p.setPen(QPen(QColor('#ffffff'),.8))
-                    p.drawPolygon(QPolygonF([point+QPointF(x,y) for x,y in [(2,-16),(-5,-3),(0,-3),(-3,7),(7,-7),(2,-7)]]))
+                    signal=signal.lighter(130);signal.setAlphaF(color.alphaF()*(1-.5*age/1.6))
+                else:signal.setAlphaF(color.alphaF()*.4)
+                p.setPen(QPen(signal,1.5));p.setBrush(Qt.BrushStyle.NoBrush)
+                for radius in (5,8):
+                    bounds=QRectF(head.x()-radius,head.y()-radius,2*radius,2*radius)
+                    p.drawArc(bounds,135*16,90*16);p.drawArc(bounds,-45*16,90*16)
                 lines=[]
                 for s in spots[:20]:
                     seconds=max(0,math.ceil(self.live_lifetime-(now-s['seen'])))

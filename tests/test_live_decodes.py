@@ -166,7 +166,7 @@ class LiveTests(unittest.TestCase):
                 w.live_toggle.setChecked(False);self.assertFalse(w.live_receiver.config.enabled);self.assertFalse(w.map.live_points)
                 w.close()
 
-    def test_map_flash_fade_expiry_and_band_legend(self):
+    def test_map_antenna_highlight_fade_expiry_and_band_legend(self):
         from app import Map
         from detailmap import detailed_map_class
         from core import grid_location
@@ -175,9 +175,9 @@ class LiveTests(unittest.TestCase):
             m.resize(800,400);m.show();now=[0.]
             spot=dict(call='TEST1',location=grid_location('JO70'),band='20m',mode='FT8',snr=-12,
                       frequency=14075200,seen=0.,utc='12:00:00',message='CQ TEST1 JO70',location_source='Decoded grid · JO70')
-            m.set_live_points([spot],300,lambda:now[0]);self.app.processEvents();flash=m.grab().toImage()
+            m.set_live_points([spot],300,lambda:now[0]);self.app.processEvents();highlight=m.grab().toImage()
             self.assertEqual(len(m.hit),1);self.assertIn('LIVE · TEST1',m.hit[0][1]);self.assertTrue(m.live_animation.isActive())
             self.assertEqual(m.band_legend()[0][0],'20m')
             now[0]=2;m.animate_live();faded=m.grab().toImage()
-            self.assertFalse(m.live_animation.isActive());self.assertNotEqual(flash,faded);self.assertEqual(len(m.hit),1)
+            self.assertFalse(m.live_animation.isActive());self.assertNotEqual(highlight,faded);self.assertEqual(len(m.hit),1)
             now[0]=300;m.grab();self.assertFalse(m.hit);self.assertFalse(m.band_legend());m.close()

@@ -21,7 +21,7 @@ English desktop viewer for Windows, Linux and macOS. Reads your **live `wsjtx_lo
 - An optional Maidenhead grid overlay reveals labelled four-character squares when zoomed in (up to 64×). Station markers remain uncluttered; hover for callsign and locator.
 - Detailed OpenStreetMap tiles with local HTTP cache, zoom to street level, and an Offline Natural Earth fallback. Online tiles require internet.
 - Proportional world map with mouse-wheel zoom, +/− buttons, drag-to-pan and Reset, plus an on/off switch and callsign tooltips. Positions use Maidenhead grid centres; QSOs without valid grids remain in the table.
-- Live WSJT-X UDP decodes on the currently tuned band, with lightning-style flashes and a five-minute last-heard lifetime.
+- Live WSJT-X UDP decodes on the currently tuned band, with small antenna markers and a five-minute last-heard lifetime.
 - Band-coloured map markers with a legend; overlapping bands share a segmented marker.
 - Case-insensitive partial callsign search, combined with date and band filters for the table, map and filtered ADI export.
 - Right-click QSO editing with temporary corrections, pale yellow cells and confirmation before overwriting the original log.
@@ -131,7 +131,7 @@ Builds must run on their target OS. Output is `dist/WSJTX-Log-Viewer/` (Windows/
 
 ## GitHub downloads
 
-**v0.3.0** adds live decoded stations on the currently tuned WSJT-X band, animated reception flashes and a configurable five-minute visibility window, alongside the logbook and secure QRZ integration. See the [release notes](docs/releases/v0.3.0.md).
+**v0.3.1** adds live decoded stations on the currently tuned WSJT-X band, brief reception highlights and a configurable five-minute visibility window, alongside the logbook and secure QRZ integration. See the [release notes](docs/releases/v0.3.1.md).
 
 Download portable apps from [GitHub Releases](https://github.com/Podly27/wsjtx-log-viewer/releases/latest): Windows x64, Linux x64, macOS Intel and Apple Silicon. Release archives appear after all platform builds and tests succeed.
 
@@ -167,10 +167,10 @@ Enable **Live decodes** and open **UDP settings…**. In WSJT-X, open **Settings
 
 The live layer uses the **currently tuned band reported by WSJT-X Status messages**, independently of the historical log's date and band filters. The status line shows the tuned frequency, band, selected WSJT-X instance, mapped/heard counts and last decode time. For multiple WSJT-X instances, enter its exact UDP instance ID; otherwise the first instance reporting status is selected. Wait for a WSJT-X status update after enabling the feed; tuning or closing WSJT-X settings also triggers one.
 
-All recognizable transmitting stations are included, not only CQ calls. New receptions produce a short animated lightning/pulse marker in the band's colour, then a fading diamond. A subsequent decode refreshes the station's lifetime. The default is **5 minutes after the last decode**, adjustable from 1 to 30 minutes. Tuning another band switches the live layer to that band. **Callsign search** also filters live markers. Hover a live marker for the callsign, band, mode, SNR, frequency, location source and age.
+All recognizable transmitting stations are included, not only CQ calls. Live stations use small antenna markers in the band's colour. A new reception briefly brightens the antenna's signal waves, then the marker fades gradually. A subsequent decode refreshes the station's lifetime. The default is **5 minutes after the last decode**, adjustable from 1 to 30 minutes. Tuning another band switches the live layer to that band. **Callsign search** also filters live markers. Hover a live marker for the callsign, band, mode, SNR, frequency, location source and age.
 
 Locations use decoded locators (including recently learned ones), compatible cached QRZ refinements, the current WSJT-X DX grid when applicable, or existing QRZ/logbook locations. Without an on-air locator, a usable cached QRZ profile takes priority over a historical log location. Unknown locations remain in the heard count but are not plotted. The viewer does not automatically request QRZ profiles for live decodes. Addressed callsigns are not treated as received transmitters. Unresolved hashed callsigns and unrecognized free-text messages cannot be placed reliably. Replayed messages and decodes from saved audio are excluded; low-confidence decodes are marked in their tooltip. WSJT-X Clear/Close messages clear that instance's live markers.
 
-Live receptions are held only in memory. They do not enter the QSO table, ADI export, staged edits or QRZ upload queues. Logged-QSO map markers remain circles; live markers are diamonds with a brief flash. The viewer only sends protocol heartbeat acknowledgements; it never sends Reply, HaltTx, FreeText or other radio-control requests. UDP settings and the enabled state are remembered.
+Live receptions are held only in memory. They do not enter the QSO table, ADI export, staged edits or QRZ upload queues. Logged-QSO map markers remain circles; live markers are small antennas with a brief signal-wave highlight. The viewer only sends protocol heartbeat acknowledgements; it never sends Reply, HaltTx, FreeText or other radio-control requests. UDP settings and the enabled state are remembered.
 
 [WSJT-X UDP protocol specification](https://github.com/saitohirga/WSJT-X/blob/master/Network/NetworkMessage.hpp).
