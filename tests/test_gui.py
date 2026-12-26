@@ -17,6 +17,39 @@ from core import export_adi
 from test_core import record
 
 class GuiTests(unittest.TestCase):
+    def test_filters_and_map_view_survive_restart_resize_reload_and_reset(self):
+        import json
+        from detailmap import world_point
+        from PySide6.QtCore import QEvent
+        from PySide6.QtGui import QMouseEvent
+        app=QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as d:
+            path=Path(d)/'settings.ini';settings=QSettings(str(path),QSettings.Format.IniFormat)
+            log=Path(d)/'log.adi';settings.setValue('path',str(log))
+            w=Window(settings);w.timer.stop();w.logger_timer.stop();w.show();app.processEvents()
+            w.period.setCurrentText('Last 7 days');w.band.addItem('40m');w.band.setCurrentText('40m');w.callsign_search.setText('ok2')
+            w.map.source.setCurrentText('Offline');w.map.grid_toggle.setChecked(False)
+            w.map.zoom_by(8);w.map.center=world_point(14.5,50.1,w.map.size_world())
+            event=QMouseEvent(QEvent.Type.MouseButtonRelease,QPointF(100,100),QPointF(100,100),Qt.MouseButton.LeftButton,Qt.MouseButton.NoButton,Qt.KeyboardModifier.NoModifier)
+            w.map.mouseReleaseEvent(event);level=w.map.level;centre=(w.map.center.x()/w.map.size_world(),w.map.center.y()/w.map.size_world());w.close()
+            restored=Window(QSettings(str(path),QSettings.Format.IniFormat));restored.timer.stop();restored.logger_timer.stop();restored.resize(800,600);restored.show();app.processEvents()
+            self.assertEqual(restored.period.currentText(),'Last 7 days');self.assertEqual(restored.band.currentText(),'40m');self.assertEqual(restored.callsign_search.text(),'ok2')
+            self.assertEqual(restored.map.level,level);self.assertEqual(restored.map.source.currentText(),'Offline');self.assertFalse(restored.map.grid_toggle.isChecked())
+            self.assertAlmostEqual(restored.map.center.x()/restored.map.size_world(),centre[0]);self.assertAlmostEqual(restored.map.center.y()/restored.map.size_world(),centre[1])
+            log.write_text(export_adi([record(band='20m')]));restored.poll(force=True)
+            self.assertEqual(restored.band.currentText(),'40m');self.assertEqual(restored.callsign_search.text(),'ok2')
+            restored.map.reset_view();reset=json.loads(restored.settings.value('map/view'));self.assertEqual(reset['level'],restored.map.level);restored.close()
+            reopened=Window(QSettings(str(path),QSettings.Format.IniFormat));reopened.timer.stop();reopened.logger_timer.stop()
+            self.assertEqual(reopened.map.level,reset['level']);self.assertAlmostEqual(reopened.map.center.x()/reopened.map.size_world(),reset['x']);reopened.close()
+
+    def test_invalid_saved_view_and_period_use_safe_defaults(self):
+        app=QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as d:
+            for state in ('broken','null','[]','{"level":99,"x":0.5,"y":0.5}','{"level":4,"x":"NaN","y":0.5}'):
+                settings=QSettings(str(Path(d)/'settings.ini'),QSettings.Format.IniFormat)
+                settings.setValue('path',str(Path(d)/'missing.adi'));settings.setValue('map/view',state);settings.setValue('filters/period','invalid')
+                w=Window(settings);w.timer.stop();w.logger_timer.stop();self.assertEqual(w.period.currentText(),'All');self.assertEqual(w.map.level,2);w.close()
+
     def test_compact_controls_fit_and_wrap_without_overlapping_table(self):
         app=QApplication.instance() or QApplication([])
         with tempfile.TemporaryDirectory() as d:

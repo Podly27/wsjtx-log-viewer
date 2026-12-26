@@ -245,12 +245,17 @@ class Window(QMainWindow):
         self.path_label = QLabel('Choose wsjtx_log.adi to start live monitoring.',root);self.path_label.hide()
         self.open_button.setToolTip(self.path_label.text())
         controls=QWidget();search=FlowLayout(controls);bars.addWidget(controls)
-        self.period=QComboBox();self.period.setAccessibleName('Date range');self.period.addItems(['Today','Last 7 days','Last month','Last year','All']);self.period.setCurrentText('All');self.period.currentTextChanged.connect(self.refresh);search.addWidget(self.period)
-        self.band = QComboBox();self.band.setAccessibleName('Band'); self.band.addItem('All bands'); self.band.currentTextChanged.connect(self.refresh); search.addWidget(self.band)
+        self.period=QComboBox();self.period.setAccessibleName('Date range');self.period.addItems(['Today','Last 7 days','Last month','Last year','All'])
+        saved_period=self.settings.value('filters/period','All');self.period.setCurrentText(saved_period if isinstance(saved_period,str) and self.period.findText(saved_period)>=0 else 'All');self.period.currentTextChanged.connect(self.refresh);search.addWidget(self.period)
+        self.band = QComboBox();self.band.setAccessibleName('Band'); self.band.addItem('All bands')
+        saved_band=self.settings.value('filters/band','All bands')
+        if isinstance(saved_band,str) and saved_band and saved_band!='All bands':self.band.addItem(saved_band);self.band.setCurrentText(saved_band)
+        self.band.currentTextChanged.connect(self.refresh); search.addWidget(self.band)
         self.callsign_search=QLineEdit();self.callsign_search.setObjectName('callsignSearch')
         self.callsign_search.setPlaceholderText('Search callsign…');self.callsign_search.setClearButtonEnabled(True)
         self.callsign_search.setFixedWidth(140);self.callsign_search.setAccessibleName('Search callsign')
         self.callsign_search.setToolTip('Case-insensitive partial callsign search; combines with date and band filters')
+        saved_callsign=self.settings.value('filters/callsign','');self.callsign_search.setText(saved_callsign if isinstance(saved_callsign,str) else '')
         self.callsign_search.textChanged.connect(self.refresh);search.addWidget(self.callsign_search)
         self.map_toggle = QCheckBox('Map');self.map_toggle.setAccessibleName('Show station map'); self.map_toggle.setChecked(self.settings.value('map', True, type=bool)); self.map_toggle.toggled.connect(self.toggle_map); search.addWidget(self.map_toggle)
         self.live_toggle=QCheckBox('Live decodes');self.live_toggle.toggled.connect(self.toggle_live);search.addWidget(self.live_toggle)
@@ -266,6 +271,7 @@ class Window(QMainWindow):
         self.table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.table.customContextMenuRequested.connect(self.qso_menu)
         self.map = detailed_map_class(Map)(); split.addWidget(self.map); split.setSizes([420, 260]); self.map.setVisible(self.map_toggle.isChecked())
+        self.map.restore_view(self.settings)
         qrz_directory=os.environ.get('WSJTX_VIEWER_QRZ_DIR',str(Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppLocalDataLocation))/'qrz'))
         self.qrz_uploader=QrzUploader(self)
         self.upload_ledger=UploadLedger(Path(qrz_directory)/'upload-status.json',self)
@@ -451,6 +457,7 @@ class Window(QMainWindow):
             if box.clickedButton()==cancel or (box.clickedButton()==save and not self.offer_save()):self.upload_preferences.cancel_shutdown();event.ignore();return
         if self.qrz.busy:self.qrz.cancel()
         self.upload_preferences.shutdown()
+        self.map.save_view();self.settings.sync()
         self.live_receiver.stop()
         event.accept()
     def change_theme(self, mode):
@@ -501,6 +508,7 @@ class Window(QMainWindow):
         for record in sorted(corrected,key=lambda r:(value(r,'QSO_DATE'),value(r,'TIME_ON'))):
             if grid_location(value(record,'GRIDSQUARE')):self.known_live_grids[value(record,'CALL').strip().upper()]=record
         selected_band=self.band.currentText()
+        self.settings.setValue('filters/period',period);self.settings.setValue('filters/band',selected_band);self.settings.setValue('filters/callsign',self.callsign_search.text())
         bands=sorted({value(r,'BAND').lower() for r in corrected if value(r,'BAND')})
         if selected_band != 'All bands' and selected_band not in bands: bands.append(selected_band)
         self.band.blockSignals(True);self.band.clear();self.band.addItems(['All bands']+bands);self.band.setCurrentText(selected_band);self.band.blockSignals(False)

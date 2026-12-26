@@ -1,5 +1,6 @@
 """Native Qt slippy map. Only visible OSM tiles, identified requests and HTTP disk cache."""
 import os
+import json
 import math
 import time
 from collections import OrderedDict
@@ -53,6 +54,26 @@ def detailed_map_class(base):
                 self.clamp_offset()
                 self.attribution.move(8, max(0,self.height()-self.attribution.height()-5))
             # QWidget's layout handles map controls.
+        def restore_view(self,settings):
+            """Store the world-relative centre so resizing preserves geography."""
+            try:
+                state=json.loads(settings.value('map/view','{}'))
+                level=state['level'];x=float(state['x']);y=float(state['y'])
+                if type(level) is not int or not 1<=level<=18 or not all(math.isfinite(v) and 0<=v<=1 for v in (x,y)):raise ValueError('Invalid map view')
+                self.level=level;self.zoom=2**(level-2);self.center=QPointF(x*self.size_world(),y*self.size_world())
+                source=state.get('source','OpenStreetMap')
+                if source in ('OpenStreetMap','Offline'):self.source.setCurrentText(source)
+                if type(state.get('grid')) is bool:self.grid_toggle.setChecked(state['grid'])
+            except (ValueError,TypeError,KeyError):pass
+            self.view_settings=settings
+            self.source.currentTextChanged.connect(self.save_view)
+            self.grid_toggle.toggled.connect(self.save_view)
+            self.update()
+        def save_view(self,*args):
+            if not hasattr(self,'view_settings'):return
+            size=self.size_world()
+            self.view_settings.setValue('map/view',json.dumps({'level':self.level,'x':self.center.x()/size,'y':self.center.y()/size,
+                'source':self.source.currentText(),'grid':self.grid_toggle.isChecked()}))
         def size_world(self): return 256 * 2**self.level
         def project(self, lon, lat):
             if not hasattr(self,'center'): return QPointF(0,0)
@@ -72,10 +93,12 @@ def detailed_map_class(base):
             offset = anchor - QPointF(self.width()/2,self.height()/2)
             self.center = (self.center + offset)*2**(self.level-old)-offset
             self.zoom = 2**(self.level-2)
-            self.clamp_offset(); self.update()
+            self.clamp_offset(); self.update();self.save_view()
         def reset_view(self):
             self.level = max(1,min(3,int(math.log2(max(256,min(self.width(),self.height()))/256))))
-            self.center = world_point(0,20,self.size_world()); self.zoom=2**(self.level-2); self.update()
+            self.center = world_point(0,20,self.size_world()); self.zoom=2**(self.level-2); self.update();self.save_view()
+        def mouseReleaseEvent(self,event):
+            super().mouseReleaseEvent(event);self.save_view()
         def mouseMoveEvent(self,event):
             if self.drag_origin is not None:
                 self.center -= event.position()-self.drag_origin
